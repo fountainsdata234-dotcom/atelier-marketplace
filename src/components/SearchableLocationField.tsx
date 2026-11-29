@@ -10,6 +10,7 @@ interface SearchableLocationFieldProps {
   placeholder: string;
   listId: string;
   required?: boolean;
+  autoComplete?: string;
 }
 
 export const SearchableLocationField: React.FC<SearchableLocationFieldProps> = ({
@@ -21,6 +22,7 @@ export const SearchableLocationField: React.FC<SearchableLocationFieldProps> = (
   placeholder,
   listId,
   required = false,
+  autoComplete,
 }) => {
   const hasValue = value.trim().length > 0;
 
@@ -31,6 +33,7 @@ export const SearchableLocationField: React.FC<SearchableLocationFieldProps> = (
         <input
           type="text"
           list={listId}
+          autoComplete={autoComplete}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
