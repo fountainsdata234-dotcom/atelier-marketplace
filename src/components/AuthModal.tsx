@@ -278,8 +278,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formData = new FormData(e.currentTarget);
     setError(null);
     setSuccessMsg(null);
     setIsSubmitting(true);
@@ -357,7 +358,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError(locationDataError || 'Country, state, and city suggestions are still loading. Please try again shortly.');
       return;
     }
-    const normalizedCountryInput = normalizeLocationValue(countrySearch);
+    const normalizedCountryInput = normalizeLocationValue(String(formData.get('location-country') || countrySearch));
     const submittedCountry = worldCountries.find(country => (
       normalizeLocationValue(country.name) === normalizedCountryInput
       || normalizeLocationValue(country.code) === normalizedCountryInput
@@ -368,7 +369,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     const regions = await api.getLocationRegions(submittedCountry.code);
-    const normalizedStateInput = normalizeLocationValue(stateSearch);
+    const normalizedStateInput = normalizeLocationValue(String(formData.get('location-region') || stateSearch));
     const submittedRegion = regions.find(region => (
       normalizeLocationValue(region.name) === normalizedStateInput
       || normalizeLocationValue(region.code || '') === normalizedStateInput
@@ -378,8 +379,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const cities = await api.searchLocationCities(submittedCountry.code, submittedRegion.code, citySearch.trim());
-    const normalizedCityInput = normalizeLocationValue(citySearch);
+    const submittedCityInput = String(formData.get('location-city') || citySearch).trim();
+    const cities = await api.searchLocationCities(submittedCountry.code, submittedRegion.code, submittedCityInput);
+    const normalizedCityInput = normalizeLocationValue(submittedCityInput);
     const submittedCity = cities.find(city => normalizeLocationValue(city.name) === normalizedCityInput) || null;
     if (!submittedCity) {
       setError('Choose your city from the suggestions for the selected state.');
@@ -776,6 +778,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <SearchableLocationField
                     label="Country"
+                    name="location-country"
                     value={countrySearch}
                     onChange={(nextValue) => {
                       setCountrySearch(nextValue);
@@ -802,6 +805,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                   <SearchableLocationField
                     label="State / Province"
+                    name="location-region"
                     value={stateSearch}
                     onChange={(nextValue) => {
                       setStateSearch(nextValue);
@@ -825,6 +829,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                   <SearchableLocationField
                     label="City / District"
+                    name="location-city"
                     value={citySearch}
                     onChange={(nextValue) => {
                       setCitySearch(nextValue);
