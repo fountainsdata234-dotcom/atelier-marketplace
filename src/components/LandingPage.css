@@ -217,19 +217,6 @@
   transform: translate(2px, -2px);
 }
 
-.landing-action-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  color: rgba(255, 250, 241, 0.73);
-  font-size: 0.76rem;
-  letter-spacing: 0.02em;
-}
-
-.landing-action-note svg {
-  color: #e9b65f;
-}
-
 .landing-hero-note {
   position: absolute;
   right: max(2rem, calc((100vw - 1280px) / 2));
@@ -848,14 +835,11 @@
     margin-top: 1.5rem;
   }
 
-  .landing-primary-action {
+  .landing-primary-action,
+  .landing-merchant-action {
     width: min(100%, 20rem);
     min-height: 3.3rem;
     justify-content: space-between;
-  }
-
-  .landing-action-note {
-    font-size: 0.7rem;
   }
 
   .landing-hero-note {
