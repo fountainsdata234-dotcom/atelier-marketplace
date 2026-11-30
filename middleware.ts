@@ -54,6 +54,12 @@ function replaceMetaContent(html: string, key: string, content: string): string 
   ));
 }
 
+function removeMetaTag(html: string, key: string): string {
+  const escapedKey = escapeRegExp(key);
+  const pattern = new RegExp(`<meta\\b(?=[^>]*\\b(?:property|name)=["']${escapedKey}["'])[^>]*>\\s*`, 'i');
+  return html.replace(pattern, '');
+}
+
 function applyPostShareMetadata(html: string, metadata: PostShareMetadata, canonicalUrl: string): string {
   let imageUrl: URL;
   try {
@@ -72,6 +78,18 @@ function applyPostShareMetadata(html: string, metadata: PostShareMetadata, canon
   updated = replaceMetaContent(updated, 'og:image', imageUrl.href);
   updated = replaceMetaContent(updated, 'og:image:secure_url', imageUrl.href);
   updated = replaceMetaContent(updated, 'og:image:alt', metadata.imageAlt);
+  const imageType = metadata.imageType && /^image\/(?:jpeg|png|webp|gif)$/i.test(metadata.imageType)
+    ? metadata.imageType
+    : undefined;
+  const imageWidth = Number.isSafeInteger(metadata.imageWidth) && Number(metadata.imageWidth) > 0
+    ? String(metadata.imageWidth)
+    : undefined;
+  const imageHeight = Number.isSafeInteger(metadata.imageHeight) && Number(metadata.imageHeight) > 0
+    ? String(metadata.imageHeight)
+    : undefined;
+  updated = imageType ? replaceMetaContent(updated, 'og:image:type', imageType) : removeMetaTag(updated, 'og:image:type');
+  updated = imageWidth ? replaceMetaContent(updated, 'og:image:width', imageWidth) : removeMetaTag(updated, 'og:image:width');
+  updated = imageHeight ? replaceMetaContent(updated, 'og:image:height', imageHeight) : removeMetaTag(updated, 'og:image:height');
   updated = replaceMetaContent(updated, 'twitter:title', metadata.title);
   updated = replaceMetaContent(updated, 'twitter:description', metadata.description);
   updated = replaceMetaContent(updated, 'twitter:image', imageUrl.href);
@@ -149,7 +167,9 @@ export default async function middleware(request: Request) {
     return next({ headers: { 'Content-Security-Policy': csp } });
   }
 
-  if (!accept.includes('text/html')) {
+  const requestUrl = new URL(request.url);
+  const isPostShareRoute = /^\/@[^/]+\/post\/[^/]+$/i.test(requestUrl.pathname);
+  if (!accept.includes('text/html') && !isPostShareRoute) {
     return next({ headers: { 'Content-Security-Policy': csp } });
   }
 
@@ -185,7 +205,6 @@ export default async function middleware(request: Request) {
   }
 
   const html = await originResponse.text();
-  const requestUrl = new URL(request.url);
   const shareMetadata = await getPostShareMetadata(requestUrl.pathname);
   const pageHtml = shareMetadata
     ? applyPostShareMetadata(html, shareMetadata, `${requestUrl.origin}${requestUrl.pathname}`)
