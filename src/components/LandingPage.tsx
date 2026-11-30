@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AtSign, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, MapPin, Scissors, Smartphone } from 'lucide-react';
+import { AtSign, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, MapPin, Smartphone } from 'lucide-react';
 import { User, ClothPost, UserRole } from '../types';
 import './LandingPage.css';
 
@@ -12,14 +12,12 @@ interface LandingPageProps {
   onSelectSeller: (seller: User) => void;
 }
 
-const slides: { eyebrow: string; title: string; highlight: string; description: string; action: string; role: UserRole; image: string; imagePosition: string; note: string; imageCredit?: string; imageCreditUrl?: string }[] = [
+const slides: { eyebrow: string; title: string; highlight: string; description: string; image: string; imagePosition: string; note: string; imageCredit?: string; imageCreditUrl?: string }[] = [
   {
     eyebrow: 'Made for the way you dress',
     title: 'Wear something',
     highlight: 'made for you.',
     description: 'Meet skilled tailors who turn your ideas, your measurements, and your favourite fabric into a fit that feels unmistakably yours.',
-    action: 'Find your tailor',
-    role: 'buyer',
     image: '/assets/landing-fashion.jpg',
     imagePosition: 'center 52%',
     note: 'A better fit begins with a conversation',
@@ -29,8 +27,6 @@ const slides: { eyebrow: string; title: string; highlight: string; description: 
     title: 'Your craft deserves',
     highlight: 'to be seen.',
     description: 'Build your studio’s presence, share the details behind your work, and find people who value the skill in every stitch.',
-    action: 'Join as a tailor',
-    role: 'tailor',
     image: '/assets/landing-sewing-machine.jpg',
     imagePosition: 'center 48%',
     note: 'For independent tailors and studios',
@@ -42,8 +38,6 @@ const slides: { eyebrow: string; title: string; highlight: string; description: 
     title: 'Find fabric worth',
     highlight: 'creating for.',
     description: 'Explore distinctive textiles and meet trusted fabric sellers who help bring your next one-of-a-kind look to life.',
-    action: 'Explore fabrics',
-    role: 'buyer',
     image: '/assets/landing-textiles.jpg',
     imagePosition: 'center 55%',
     note: 'Discover textiles from independent sellers',
@@ -212,15 +206,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
             </h1>
             <p className="landing-description">{slide.description}</p>
             <div className="landing-actions">
-              <button type="button" className="landing-primary-action" onClick={() => onOpenAuth(slide.role)}>
-                {slide.action}
+              <button type="button" className="landing-primary-action" onClick={() => onOpenAuth('fabric_seller')}>
+                Join as a Merchant
                 <ArrowUpRight aria-hidden="true" size={18} />
               </button>
-              <button type="button" className="landing-merchant-action" onClick={() => onOpenAuth('fabric_seller')}>
-                Join as a merchant
+              <button type="button" className="landing-merchant-action" onClick={() => onOpenAuth('buyer')}>
+                Join to Find a Tailor or Merchant
                 <ArrowUpRight aria-hidden="true" size={18} />
               </button>
-              <span className="landing-action-note"><Scissors aria-hidden="true" size={15} /> Made with intention</span>
             </div>
           </div>
         </div>

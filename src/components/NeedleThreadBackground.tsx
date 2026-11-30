@@ -382,11 +382,6 @@ export const NeedleThreadBackground: React.FC<NeedleThreadBackgroundProps> = ({ 
     <div className="fixed inset-0 pointer-events-none z-[20] overflow-hidden select-none">
       <canvas ref={canvasRef} className="w-full h-full block max-md:hidden" />
       <canvas ref={weatherCanvasRef} aria-hidden="true" className="absolute inset-0 block h-full w-full opacity-90 mix-blend-screen" />
-      {/* Interactive Needle Indicator Badge */}
-      <div className="absolute top-20 right-4 pointer-events-none hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full text-xs border backdrop-blur-md opacity-60 bg-neutral-900/40 text-amber-300 border-amber-500/20">
-        <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-        <span>Needle & Silk Thread Interactive</span>
-      </div>
     </div>
   );
 };

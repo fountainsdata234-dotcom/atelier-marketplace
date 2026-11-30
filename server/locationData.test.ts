@@ -20,6 +20,18 @@ describe('location API catalog', () => {
     expect(searchLocationCities('NG', 'LA', 'Aba')).toEqual([]);
   });
 
+  it('resolves autofilled country, region, and city labels against the canonical location catalog', () => {
+    const country = listLocationCountries().find(item => item.name === 'Nigeria');
+    expect(country?.code).toBe('NG');
+
+    const region = listLocationRegions('NG')?.find(item => item.name === 'Abia');
+    expect(region?.code).toBe('AB');
+
+    const cities = searchLocationCities('NG', 'AB', 'Aba');
+    expect(cities?.find(city => city.name === 'Aba')).toMatchObject({ name: 'Aba' });
+    expect(searchLocationCities('NG', 'LA', 'Aba')).toEqual([]);
+  });
+
   it('provides a broad current currency catalog and rejects unknown location codes', () => {
     const currencyCodes = new Set(listLocationCurrencies().map(currency => currency.code));
     expect(currencyCodes.size).toBeGreaterThanOrEqual(150);

@@ -11,6 +11,8 @@ import { api } from '../services/api';
 import { SearchableLocationField } from './SearchableLocationField';
 import { validatePublicIdentity } from '../utils/profile';
 
+const normalizeLocationValue = (value: string) => value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -102,8 +104,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setStates([]);
     setCityOptions([]);
     setSelectedStateCode('');
-    setStateSearch('');
-    setCitySearch('');
     setSelectedCurrency(selectedCountry?.currency || '');
     if (!selectedCountry) return;
 
@@ -122,6 +122,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     });
     return () => { isActive = false; };
   }, [selectedCountryCode]);
+
+  useEffect(() => {
+    const normalizedState = normalizeLocationValue(stateSearch);
+    if (!normalizedState) return;
+    const matchingState = states.find(state => (
+      normalizeLocationValue(state.name) === normalizedState
+      || normalizeLocationValue(state.code || '') === normalizedState
+    ));
+    if (matchingState?.code && matchingState.code !== selectedStateCode) {
+      setSelectedStateCode(matchingState.code);
+    }
+  }, [states, stateSearch, selectedStateCode]);
 
   const filteredCountries = worldCountries.filter((country) => {
     const term = countrySearch.trim().toLowerCase();
@@ -170,6 +182,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
     let isActive = true;
+    setCityOptions([]);
     const timeout = window.setTimeout(() => {
       void api.searchLocationCities(selectedCountryCode, selectedStateCode, citySearch.trim()).then((cities: LocationCity[]) => {
         if (isActive) setCityOptions(cities);
@@ -189,10 +202,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   useEffect(() => {
     if (currentStateObj) {
       setStateSearch(currentStateObj.name);
-      return;
     }
-
-    setStateSearch('');
   }, [currentStateObj]);
 
   useEffect(() => {
@@ -219,11 +229,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         const payload = await response.json();
         const address = payload?.address;
-        const normalize = (value: string) => value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
         const countryCode = String(address?.country_code || '').trim().toUpperCase();
         const countryName = String(address?.country || '').trim();
         const country = worldCountries.find((candidate: LocationCountry) => candidate.code.toUpperCase() === countryCode)
-          || worldCountries.find((candidate: LocationCountry) => normalize(candidate.name) === normalize(countryName));
+          || worldCountries.find((candidate: LocationCountry) => normalizeLocationValue(candidate.name) === normalizeLocationValue(countryName));
         if (!country) {
           setLocationDetectionMessage('We could not match your country. Choose your location manually.');
           return;
@@ -234,7 +243,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const stateName = String(address?.state || address?.province || address?.region || '').trim();
         const countryRegions = await api.getLocationRegions(country.code);
         setStates(countryRegions);
-        const state = countryRegions.find((candidate: LocationRegion) => normalize(candidate.name) === normalize(stateName));
+        const state = countryRegions.find((candidate: LocationRegion) => normalizeLocationValue(candidate.name) === normalizeLocationValue(stateName));
         const selectedRegion = state || (countryRegions.length === 1 && countryRegions[0].code === 'ALL' ? countryRegions[0] : null);
         if (!selectedRegion) {
           setSelectedStateCode('');
@@ -250,7 +259,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const matchingCities = cityName
           ? await api.searchLocationCities(country.code, selectedRegion.code, cityName)
           : [];
-        const city = matchingCities.find((candidate: LocationCity) => normalize(candidate.name) === normalize(cityName));
+        const city = matchingCities.find((candidate: LocationCity) => normalizeLocationValue(candidate.name) === normalizeLocationValue(cityName));
         setCityOptions(matchingCities);
         setCitySearch(city?.name || '');
         setLocationDetectionMessage(city
@@ -269,8 +278,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formData = new FormData(e.currentTarget);
     setError(null);
     setSuccessMsg(null);
     setIsSubmitting(true);
@@ -344,48 +354,66 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError(`Password is too short. Add ${12 - password.length} more character${12 - password.length === 1 ? '' : 's'} (12 minimum).`);
       return;
     }
-    const selectedCountryInput = countrySearch.trim().toLowerCase();
-    const normalizedCityName = citySearch.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const selectedCity = cityOptions.find(city => (
-      city.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === normalizedCityName
-    )) || null;
     if (locationDataError || !locationDataLoaded) {
       setError(locationDataError || 'Country, state, and city suggestions are still loading. Please try again shortly.');
       return;
     }
-    if (!selectedCountry
-      || (selectedCountryInput !== selectedCountry.name.toLowerCase() && selectedCountryInput !== selectedCountry.code.toLowerCase())) {
+    const normalizedCountryInput = normalizeLocationValue(String(formData.get('location-country') || countrySearch));
+    const submittedCountry = worldCountries.find(country => (
+      normalizeLocationValue(country.name) === normalizedCountryInput
+      || normalizeLocationValue(country.code) === normalizedCountryInput
+    )) || null;
+    if (!submittedCountry) {
       setError('Choose your country from the suggestions so we can validate your phone number.');
       return;
     }
-    if (!currentStateObj || currentStateObj.name !== stateSearch.trim()) {
+
+    const regions = await api.getLocationRegions(submittedCountry.code);
+    const normalizedStateInput = normalizeLocationValue(String(formData.get('location-region') || stateSearch));
+    const submittedRegion = regions.find(region => (
+      normalizeLocationValue(region.name) === normalizedStateInput
+      || normalizeLocationValue(region.code || '') === normalizedStateInput
+    )) || null;
+    if (!submittedRegion) {
       setError('Choose a state or region from the suggestions.');
       return;
     }
-    if (!citySearch.trim() || !selectedCity) {
+
+    const submittedCityInput = String(formData.get('location-city') || citySearch).trim();
+    const cities = await api.searchLocationCities(submittedCountry.code, submittedRegion.code, submittedCityInput);
+    const normalizedCityInput = normalizeLocationValue(submittedCityInput);
+    const submittedCity = cities.find(city => normalizeLocationValue(city.name) === normalizedCityInput) || null;
+    if (!submittedCity) {
       setError('Choose your city from the suggestions for the selected state.');
       return;
     }
-    if (!selectedCurrency) {
+    const submittedCurrency = selectedCurrency || submittedCountry.currency;
+    if (!submittedCurrency) {
       setError('Choose a currency for your account.');
       return;
     }
+    setSelectedCountryCode(submittedCountry.code);
+    setStates(regions);
+    setSelectedStateCode(submittedRegion.code);
+    setSelectedCurrency(submittedCurrency);
+    setCityOptions(cities);
+    setCitySearch(submittedCity.name);
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
       return;
     }
 
-    const parsedPhone = parsePhoneNumberFromString(phone.trim(), selectedCountryCode as CountryCode);
-    if (!parsedPhone || !parsedPhone.isValid() || parsedPhone.country !== selectedCountryCode) {
-      setError(`Enter a valid ${selectedCountry.name} phone number. Its country code must match ${selectedCountry.dialCode}.`);
+    const parsedPhone = parsePhoneNumberFromString(phone.trim(), submittedCountry.code as CountryCode);
+    if (!parsedPhone || !parsedPhone.isValid() || parsedPhone.country !== submittedCountry.code) {
+      setError(`Enter a valid ${submittedCountry.name} phone number. Its country code must match ${submittedCountry.dialCode}.`);
       return;
     }
 
     const parsedWhatsapp = whatsappNumber.trim()
-      ? parsePhoneNumberFromString(whatsappNumber.trim(), selectedCountryCode as CountryCode)
+      ? parsePhoneNumberFromString(whatsappNumber.trim(), submittedCountry.code as CountryCode)
       : parsedPhone;
-    if (!parsedWhatsapp || !parsedWhatsapp.isValid() || parsedWhatsapp.country !== selectedCountryCode) {
-      setError(`Enter a valid ${selectedCountry.name} WhatsApp number with country code ${selectedCountry.dialCode}.`);
+    if (!parsedWhatsapp || !parsedWhatsapp.isValid() || parsedWhatsapp.country !== submittedCountry.code) {
+      setError(`Enter a valid ${submittedCountry.name} WhatsApp number with country code ${submittedCountry.dialCode}.`);
       return;
     }
 
@@ -399,17 +427,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     const location = {
-      country: selectedCountry.name,
-      countryCode: selectedCountry.code,
-      currency: selectedCurrency,
-      state: currentStateObj?.code === 'ALL' ? '' : currentStateObj?.name || '',
-      city: selectedCity?.name || '',
+      country: submittedCountry.name,
+      countryCode: submittedCountry.code,
+      currency: submittedCurrency,
+      state: submittedRegion.code === 'ALL' ? '' : submittedRegion.name,
+      city: submittedCity.name,
       businessAddress: exactArea.trim() || undefined,
     };
     const signupProfile = {
       role,
       phone: parsedPhone.formatInternational(),
-      countryCode: selectedCountry.dialCode,
+      countryCode: submittedCountry.dialCode,
       location,
       whatsappNumber: parsedWhatsapp.formatInternational(),
       shopName: shopName.trim() || undefined,
@@ -445,7 +473,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       name: name.trim(),
       role: authUser.isAdmin ? 'admin' : role,
       phone: parsedPhone.formatInternational(),
-      countryCode: selectedCountry.dialCode,
+      countryCode: submittedCountry.dialCode,
       location,
       whatsappNumber: parsedWhatsapp.formatInternational(),
       shopName: shopName.trim() || undefined,
@@ -750,22 +778,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <SearchableLocationField
                     label="Country"
+                    name="location-country"
                     value={countrySearch}
                     onChange={(nextValue) => {
                       setCountrySearch(nextValue);
-                      const match = worldCountries.find((country) => country.name.toLowerCase() === nextValue.trim().toLowerCase() || country.code.toLowerCase() === nextValue.trim().toLowerCase());
+                      const normalizedCountry = normalizeLocationValue(nextValue);
+                      const match = worldCountries.find((country) => normalizeLocationValue(country.name) === normalizedCountry || normalizeLocationValue(country.code) === normalizedCountry);
                       if (match) {
                         if (match.code !== selectedCountryCode) {
                           setSelectedStateCode('');
-                          setStateSearch('');
-                          setCitySearch('');
                         }
                         setSelectedCountryCode(match.code);
-                      } else if (nextValue.trim().toLowerCase() !== selectedCountry?.name.toLowerCase()) {
+                      } else if (normalizedCountry !== normalizeLocationValue(selectedCountry?.name || '')) {
                         setSelectedCountryCode('');
                         setSelectedStateCode('');
-                        setStateSearch('');
-                        setCitySearch('');
                       }
                     }}
                     onClear={() => {
@@ -774,10 +800,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     options={filteredCountries.map((country) => country.name)}
                     placeholder="Search country"
                     listId="country-search-list"
+                    autoComplete="country-name"
                   />
 
                   <SearchableLocationField
                     label="State / Province"
+                    name="location-region"
                     value={stateSearch}
                     onChange={(nextValue) => {
                       setStateSearch(nextValue);
@@ -787,7 +815,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       } else {
                         setSelectedStateCode('');
                       }
-                      setCitySearch('');
                     }}
                     onClear={() => {
                       setStateSearch('');
@@ -797,10 +824,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     options={filteredStates.map((state) => state.name)}
                     placeholder="Search state"
                     listId="state-search-list"
+                    autoComplete="address-level1"
                   />
 
                   <SearchableLocationField
                     label="City / District"
+                    name="location-city"
                     value={citySearch}
                     onChange={(nextValue) => {
                       setCitySearch(nextValue);
@@ -811,6 +840,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     options={filteredCities}
                     placeholder="Search city"
                     listId="city-search-list"
+                    autoComplete="address-level2"
                   />
                 </div>
                 <div>
@@ -819,6 +849,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="text"
                     value={exactArea}
                     onChange={(event) => setExactArea(event.target.value)}
+                    autoComplete="address-line1"
                     maxLength={200}
                     placeholder="e.g. KLM 4, Osusu Amaukwa"
                     className="w-full rounded-xl border border-neutral-700 bg-neutral-800/40 px-3 py-2 text-xs text-neutral-100 placeholder:text-neutral-500 focus:border-amber-500 focus:outline-none"

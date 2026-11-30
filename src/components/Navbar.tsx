@@ -49,7 +49,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
-      className={`relative sticky top-0 z-40 w-full border-b backdrop-blur-md transition-colors ${
+      className={`fixed inset-x-0 top-0 z-40 w-full border-b backdrop-blur-md transition-colors ${
         isDarkMode
           ? 'bg-[#0c0d10]/90 border-neutral-800/80 text-neutral-100'
           : 'bg-white/90 border-neutral-200/80 text-neutral-900 shadow-xs'
