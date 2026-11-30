@@ -1,5 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { parseMarketplaceSearch } from '../src/utils/marketplaceSearch.js';
+import {
+  deleteCloudinaryImage,
+  deleteCloudinaryUserMedia,
+  uploadCloudinaryImage,
+} from './cloudinaryMedia.js';
 
 export type ProfileRecord = Record<string, unknown>;
 export type PostRecord = Record<string, unknown>;
@@ -1608,21 +1613,23 @@ export async function removePushToken(userId: string, token: string): Promise<vo
 }
 
 export async function uploadImage(userId: string, folder: string, fileName: string, buffer: Buffer, contentType: string): Promise<{ url: string; path: string }> {
-  const storage = requireClient().storage;
-  const path = `${folder}/${userId}/${fileName}`;
-  const { error } = await storage.from('uploads').upload(path, buffer, { cacheControl: '31536000, immutable', contentType, upsert: true });
-  if (error) throw normalizeError(error);
-  const { data } = storage.from('uploads').getPublicUrl(path);
-  return { url: data.publicUrl, path };
+  if (!contentType.startsWith('image/')) throw new Error('Only image media can be stored through this upload path.');
+  const uploaded = await uploadCloudinaryImage(buffer, `${folder}/${userId}`, fileName);
+  return { url: uploaded.url, path: `cloudinary:${uploaded.publicId}` };
 }
 
 export async function deleteUpload(publicId: string): Promise<void> {
   if (!publicId || publicId.includes('..')) return;
+  if (publicId.startsWith('cloudinary:')) {
+    await deleteCloudinaryImage(publicId.slice('cloudinary:'.length));
+    return;
+  }
   const { error } = await requireClient().storage.from('uploads').remove([publicId]);
   if (error) throw normalizeError(error);
 }
 
 export async function deleteUserUploads(userId: string): Promise<void> {
+  await deleteCloudinaryUserMedia(userId);
   const storage = requireClient().storage.from('uploads');
   const pendingFolders = ['profiles', 'posts', 'atelier'].map(folder => `${folder}/${userId}`);
 

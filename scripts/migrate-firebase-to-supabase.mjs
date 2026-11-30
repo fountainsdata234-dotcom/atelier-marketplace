@@ -6,13 +6,21 @@ import { cert, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createClient } from '@supabase/supabase-js';
+import { v2 as cloudinary } from 'cloudinary';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+const cloudApiKey = process.env.CLOUDINARY_API_KEY;
+const cloudApiSecret = process.env.CLOUDINARY_API_SECRET;
 if (!supabaseUrl || !serviceRoleKey) {
   throw new Error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY. Load them from .env.local or the process environment.');
 }
+if (!cloudName || !cloudApiKey || !cloudApiSecret) {
+  throw new Error('Missing Cloudinary credentials. Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.');
+}
+cloudinary.config({ cloud_name: cloudName, api_key: cloudApiKey, api_secret: cloudApiSecret });
 
 const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH || resolve(__dirname, '../server/firebase-service-account.json');
 const serviceAccount = JSON.parse(readFileSync(serviceAccountPath, 'utf8'));
@@ -24,7 +32,7 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
 });
 
 const ADMIN_EMAILS = new Set(['fountainsdata234@gmail.com']);
-const counters = { authUsersCreated: 0, authUsersMapped: 0, profiles: 0, posts: 0, likes: 0, saves: 0, ratings: 0, messages: 0, discoveryEvents: 0, settings: 0, mediaUploaded: 0, mediaFallbacks: 0, skipped: 0, errors: 0 };
+const counters = { authUsersCreated: 0, authUsersMapped: 0, profiles: 0, posts: 0, likes: 0, saves: 0, ratings: 0, messages: 0, discoveryEvents: 0, settings: 0, mediaUploaded: 0, skipped: 0, errors: 0 };
 
 const asText = (value, fallback = '') => typeof value === 'string' ? value.trim() : fallback;
 const asArray = (value) => Array.isArray(value) ? value : [];
@@ -78,24 +86,47 @@ async function upsertRows(table, rows, onConflict, ignoreDuplicates = false) {
 
 async function migrateMedia(sourceUrl, ownerId, category) {
   if (typeof sourceUrl !== 'string' || !/^https:\/\/(firebasestorage\.googleapis\.com|storage\.googleapis\.com)\//i.test(sourceUrl)) return sourceUrl || null;
-  try {
-    const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error(`Firebase Storage returned HTTP ${response.status}`);
-    const contentType = response.headers.get('content-type') || 'application/octet-stream';
-    const extension = contentType.split('/')[1]?.split(';')[0]?.replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'bin';
-    const objectPath = `migration/${category}/${ownerId}/${createHash('sha256').update(sourceUrl).digest('hex').slice(0, 20)}.${extension}`;
-    const { error } = await supabase.storage.from('uploads').upload(objectPath, new Uint8Array(await response.arrayBuffer()), {
-      cacheControl: '31536000',
-      contentType,
-      upsert: true,
-    });
-    if (error) throw error;
-    counters.mediaUploaded += 1;
-    return supabase.storage.from('uploads').getPublicUrl(objectPath).data.publicUrl;
-  } catch {
-    counters.mediaFallbacks += 1;
-    return sourceUrl;
+  const response = await fetch(sourceUrl, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`Firebase ${category} media download failed with HTTP ${response.status}.`);
+  const contentType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() || '';
+  if (!contentType.startsWith('image/')) throw new Error(`Firebase ${category} media is not an image.`);
+
+  const maxBytes = 20 * 1024 * 1024;
+  const declaredLength = Number(response.headers.get('content-length') || 0);
+  if (declaredLength > maxBytes) throw new Error(`Firebase ${category} media exceeds the 20 MB migration limit.`);
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error(`Firebase ${category} media could not be read.`);
+  const chunks = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new Error(`Firebase ${category} media exceeds the 20 MB migration limit.`);
+    }
+    chunks.push(Buffer.from(value));
   }
+  const buffer = Buffer.concat(chunks);
+  const folder = `${category === 'avatars' ? 'profiles' : category}/${ownerId}`;
+  const publicId = `legacy-${createHash('sha256').update(sourceUrl).digest('hex').slice(0, 32)}`;
+  const uploaded = await new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream({
+      resource_type: 'image',
+      folder,
+      public_id: publicId,
+      overwrite: true,
+      unique_filename: false,
+    }, (error, result) => {
+      if (error) reject(new Error(`Cloudinary upload failed for Firebase ${category} media.`));
+      else if (!result?.secure_url) reject(new Error(`Cloudinary returned incomplete data for Firebase ${category} media.`));
+      else resolve(result);
+    });
+    stream.end(buffer);
+  });
+  counters.mediaUploaded += 1;
+  return uploaded.secure_url;
 }
 
 async function main() {
@@ -223,7 +254,7 @@ async function main() {
       author_id: authorId,
       title: asText(legacy.title, 'Untitled'),
       description: asText(legacy.description),
-      image_url: await migrateMedia(asText(legacy.imageUrl), postId, 'posts') || '',
+      image_url: await migrateMedia(asText(legacy.imageUrl), authorId, 'posts') || '',
       image_alt: asText(legacy.imageAlt),
       tags: asArray(legacy.tags).map(String),
       pricing: legacy.pricing && typeof legacy.pricing === 'object' ? legacy.pricing : {},
@@ -313,7 +344,6 @@ async function main() {
   });
   counters.settings = await upsertRows('settings', settingsRows, 'id');
   console.log('Firebase-to-Supabase migration finished:', JSON.stringify(counters));
-  if (counters.mediaFallbacks > 0) console.warn('Some Firebase-hosted images remain at their original URLs; check the uploads bucket and rerun the migration after correcting it.');
   if (counters.skipped > 0) console.warn('Some records were skipped because their linked user could not be mapped.');
 }
 

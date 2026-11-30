@@ -70,7 +70,7 @@ It is especially useful for communities where shoppers want to:
    `npm run server:check`
    `npm test`
 
-For the Render API deployment, set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, and `GEMINI_MODEL` in the service environment. The Vercel frontend uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; its `/api` rewrite forwards API requests to Render. If the Vercel project uses a direct API URL, set the production-only `VITE_API_URL` to the Render service URL and redeploy the frontend.
+For the Render API deployment, set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GEMINI_API_KEY`, and `GEMINI_MODEL` in the service environment. The Vercel frontend uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; its `/api` rewrite forwards API requests to Render. If the Vercel project uses a direct API URL, set the production-only `VITE_API_URL` to the Render service URL and redeploy the frontend.
 
 The public Contact form sends messages through Resend to `fountainsdata234@gmail.com`. Configure the server-only `RESEND_API_KEY` and `CONTACT_FROM_EMAIL` Render environment variables; the sender address must belong to a domain verified in Resend. These credentials must never use a `VITE_` prefix or be placed in frontend configuration.
 
@@ -78,12 +78,15 @@ New accounts are directed to the sign-in form after creation. To allow immediate
 
 To import legacy Firebase records once, place the Firebase Admin service-account JSON at the ignored path `server/firebase-service-account.json`, confirm the Supabase SQL files have been applied, and run `npm run migrate:firebase-to-supabase`. The migration is additive and safe to rerun. Firebase passwords cannot be exported as plain text, so migrated users must reset their password before signing in. Firebase is not required for normal app startup or Supabase-backed marketplace operations.
 
+All new user, listing, story, and admin style-reference uploads are stored in Cloudinary. Configure the server-only `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` values before enabling uploads. To migrate existing objects from the Supabase `uploads` bucket, first run `npm run migrate:supabase-media-to-cloudinary` for a dry run, then run `npm run migrate:supabase-media-to-cloudinary -- --apply`. The migration is resumable and rewrites matching database references only after each object is copied; it deliberately retains Supabase originals for rollback.
+
 ## Scripts
 
 - `npm run dev` — start the frontend
 - `npm run build` — create a production build
 - `npm run server` — run the backend API server
 - `npm run migrate:firebase-to-supabase` — import legacy Firebase data once
+- `npm run migrate:supabase-media-to-cloudinary` — inventory legacy Supabase uploads; add `-- --apply` to migrate them
 - `npm run lint` — type-check the app
 - `npm run server:check` — type-check the server code
 
