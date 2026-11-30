@@ -40,6 +40,7 @@ async function listStorageObjects() {
       if (error) throw error;
       const items = data || [];
       for (const item of items) {
+        if (item.name === '.emptyFolderPlaceholder') continue;
         const path = folder ? `${folder}/${item.name}` : item.name;
         if (item.id) {
           const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
@@ -305,7 +306,7 @@ if (!applyChanges) {
 
   if (deleteSupabase) {
     if (unmatchedReferences.length) {
-      throw new Error(`${unmatchedReferences.length} database references have no matching Supabase object; cleanup was stopped.`);
+      console.warn(`${unmatchedReferences.length} database references already point to missing Supabase objects; their fields will be left unchanged.`);
     }
     const currentObjects = await listStorageObjects();
     const currentByPath = new Map(currentObjects.map(object => [object.path, object]));
