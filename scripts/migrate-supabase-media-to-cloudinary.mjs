@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { v2 as cloudinary } from 'cloudinary';
+import { compressMigrationImage } from './mediaCompression.mjs';
 
 const supabaseUrl = process.env.SUPABASE_URL?.trim();
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -8,9 +9,14 @@ const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
 const cloudApiKey = process.env.CLOUDINARY_API_KEY?.trim();
 const cloudApiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
 const applyChanges = process.argv.includes('--apply');
+const deleteSupabase = process.argv.includes('--delete-supabase');
+const showDetails = process.argv.includes('--details');
 
 if (!supabaseUrl || !serviceRoleKey) {
   throw new Error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.');
+}
+if (deleteSupabase && !applyChanges) {
+  throw new Error('--delete-supabase requires --apply.');
 }
 if (applyChanges && (!cloudName || !cloudApiKey || !cloudApiSecret)) {
   throw new Error('Cloudinary credentials are required when running with --apply.');
@@ -26,7 +32,7 @@ const pageSize = 1000;
 
 async function listStorageObjects() {
   const pendingFolders = [''];
-  const paths = [];
+  const objects = [];
   while (pendingFolders.length) {
     const folder = pendingFolders.pop();
     for (let offset = 0; ; offset += pageSize) {
@@ -35,13 +41,22 @@ async function listStorageObjects() {
       const items = data || [];
       for (const item of items) {
         const path = folder ? `${folder}/${item.name}` : item.name;
-        if (item.id) paths.push(path);
-        else pendingFolders.push(path);
+        if (item.id) {
+          const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+          const size = Number(metadata.size || 0);
+          objects.push({
+            path,
+            size: Number.isFinite(size) && size > 0 ? size : 0,
+            contentType: typeof metadata.mimetype === 'string' ? metadata.mimetype : '',
+          });
+        } else {
+          pendingFolders.push(path);
+        }
       }
       if (items.length < pageSize) break;
     }
   }
-  return paths;
+  return objects;
 }
 
 async function listRows(table, columns) {
@@ -78,17 +93,52 @@ function getCloudinaryPublicId(path) {
   return `migrated/${hash}`;
 }
 
-async function uploadToCloudinary(path) {
+function contentTypeFor(path, contentType) {
+  if (contentType) return contentType.toLowerCase();
+  const extension = path.split('.').pop()?.toLowerCase();
+  const contentTypes = {
+    avif: 'image/avif',
+    gif: 'image/gif',
+    heic: 'image/heic',
+    heif: 'image/heif',
+    jpeg: 'image/jpeg',
+    jpg: 'image/jpeg',
+    mov: 'video/quicktime',
+    mp4: 'video/mp4',
+    png: 'image/png',
+    webm: 'video/webm',
+    webp: 'image/webp',
+  };
+  return contentTypes[extension] || 'application/octet-stream';
+}
+
+async function uploadToCloudinary(object) {
+  const { path } = object;
   const { data, error } = await supabase.storage.from('uploads').download(path);
   if (error) throw error;
-  const buffer = Buffer.from(await data.arrayBuffer());
+  const sourceBuffer = Buffer.from(await data.arrayBuffer());
+  const contentType = contentTypeFor(path, object.contentType || data.type);
+  const isImage = contentType.startsWith('image/');
+  const isVideo = contentType.startsWith('video/');
+  if (!isImage && !isVideo) throw new Error(`Unsupported media type for Supabase object ${path}: ${contentType}.`);
+  const buffer = isImage ? await compressMigrationImage(sourceBuffer, path) : sourceBuffer;
   const publicId = getCloudinaryPublicId(path);
   const result = await new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
-      resource_type: 'auto',
+      resource_type: isVideo ? 'video' : 'image',
       public_id: publicId,
       overwrite: true,
       unique_filename: false,
+      ...(isVideo ? {
+        transformation: [{
+          width: 1080,
+          height: 1920,
+          crop: 'limit',
+          quality: 'auto:good',
+          video_codec: 'auto',
+          format: 'mp4',
+        }],
+      } : {}),
     }, (uploadError, uploaded) => {
       if (uploadError) reject(uploadError);
       else if (!uploaded?.secure_url || !uploaded.public_id) reject(new Error(`Cloudinary returned incomplete data for ${path}.`));
@@ -96,7 +146,13 @@ async function uploadToCloudinary(path) {
     });
     stream.end(buffer);
   });
-  return { url: result.secure_url, publicId: result.public_id };
+  return {
+    url: result.secure_url,
+    publicId: result.public_id,
+    sourceBytes: sourceBuffer.length,
+    uploadBytes: buffer.length,
+    storedBytes: Number(result.bytes || 0),
+  };
 }
 
 function replaceNestedUrls(value, uploadedByPath) {
@@ -167,45 +223,111 @@ async function rewriteDatabaseReferences(uploadedByPath) {
   return updatedRows;
 }
 
-const paths = await listStorageObjects();
-const referencedUrls = [];
-for (const table of [
-  { name: 'profiles', columns: 'avatar_url', fields: ['avatar_url'] },
-  { name: 'posts', columns: 'image_url,image_assets', fields: ['image_url', 'image_assets'] },
-  { name: 'tailor_stories', columns: 'media_url,thumbnail_url', fields: ['media_url', 'thumbnail_url'] },
-  { name: 'seller_collections', columns: 'image_urls', fields: ['image_urls'] },
-  { name: 'marketplace_style_references', columns: 'image_url', fields: ['image_url'] },
-]) {
-  const rows = await listRows(table.name, table.columns);
-  for (const row of rows) {
-    for (const field of table.fields) {
-      const collect = value => {
-        if (typeof value === 'string') {
-          const path = getStoragePath(value);
-          if (path) referencedUrls.push(path);
-        } else if (Array.isArray(value)) value.forEach(collect);
-        else if (value && typeof value === 'object') Object.values(value).forEach(collect);
-      };
-      collect(row[field]);
+async function collectReferencedStoragePaths() {
+  const paths = [];
+  for (const table of [
+    { name: 'profiles', columns: 'avatar_url', fields: ['avatar_url'] },
+    { name: 'posts', columns: 'image_url,image_assets', fields: ['image_url', 'image_assets'] },
+    { name: 'tailor_stories', columns: 'media_url,thumbnail_url', fields: ['media_url', 'thumbnail_url'] },
+    { name: 'seller_collections', columns: 'image_urls', fields: ['image_urls'] },
+    { name: 'marketplace_style_references', columns: 'image_url', fields: ['image_url'] },
+  ]) {
+    const rows = await listRows(table.name, table.columns);
+    for (const row of rows) {
+      for (const field of table.fields) {
+        const collect = value => {
+          if (typeof value === 'string') {
+            const path = getStoragePath(value);
+            if (path) paths.push(path);
+          } else if (Array.isArray(value)) value.forEach(collect);
+          else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+        };
+        collect(row[field]);
+      }
     }
   }
+  return paths;
 }
 
-console.log(`Supabase uploads discovered: ${paths.length}`);
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+const objects = await listStorageObjects();
+const paths = objects.map(object => object.path);
+const referencedUrls = await collectReferencedStoragePaths();
+const totalBytes = objects.reduce((total, object) => total + object.size, 0);
+const unknownSizeObjects = objects.filter(object => !object.size).length;
+const objectsByType = {};
+for (const object of objects) {
+  const type = contentTypeFor(object.path, object.contentType);
+  objectsByType[type] = (objectsByType[type] || 0) + 1;
+}
+console.log(`Supabase uploads discovered: ${objects.length} (${formatBytes(totalBytes)} known size, ${unknownSizeObjects} size unknown)`);
 console.log(`Database references to Supabase uploads: ${referencedUrls.length}`);
+console.log(`Objects by media type: ${JSON.stringify(objectsByType)}`);
+if (showDetails) {
+  for (const object of objects) {
+    console.log(`${object.path}\t${object.size ? formatBytes(object.size) : 'size unavailable'}\t${contentTypeFor(object.path, object.contentType)}`);
+  }
+}
 const objectPaths = new Set(paths);
 const unmatchedReferences = [...new Set(referencedUrls)].filter(path => !objectPaths.has(path));
 console.log(`References with no matching bucket object: ${unmatchedReferences.length}`);
 if (!applyChanges) {
-  console.log('Dry run only. Re-run with --apply to upload media and rewrite database URLs. Supabase originals will be retained.');
+  console.log('Inventory only. Re-run with --apply to compress/upload media and rewrite database references.');
+  console.log('Use --apply --delete-supabase only after reviewing the inventory; it verifies references before removing copied objects.');
 } else {
   const uploadedByPath = new Map();
-  for (let index = 0; index < paths.length; index += 1) {
-    const path = paths[index];
-    uploadedByPath.set(path, await uploadToCloudinary(path));
-    console.log(`Migrated ${index + 1}/${paths.length} objects.`);
+  let uploadedSourceBytes = 0;
+  let uploadedBytes = 0;
+  let cloudinaryStoredBytes = 0;
+  for (let index = 0; index < objects.length; index += 1) {
+    const object = objects[index];
+    const uploaded = await uploadToCloudinary(object);
+    uploadedByPath.set(object.path, uploaded);
+    uploadedSourceBytes += uploaded.sourceBytes;
+    uploadedBytes += uploaded.uploadBytes;
+    cloudinaryStoredBytes += uploaded.storedBytes;
+    console.log(`Migrated ${index + 1}/${objects.length} objects.`);
   }
   const updatedRows = await rewriteDatabaseReferences(uploadedByPath);
   console.log(`Database rows updated: ${updatedRows}`);
-  console.log('Migration complete. Original Supabase objects were not deleted.');
+  const remainingReferences = [...new Set(await collectReferencedStoragePaths())]
+    .filter(path => uploadedByPath.has(path));
+  if (remainingReferences.length) {
+    throw new Error(`${remainingReferences.length} database references still point to migrated Supabase objects; source files were retained.`);
+  }
+  console.log(`Source bytes: ${formatBytes(uploadedSourceBytes)}; sent to Cloudinary: ${formatBytes(uploadedBytes)}; Cloudinary stored bytes: ${formatBytes(cloudinaryStoredBytes)}.`);
+
+  if (deleteSupabase) {
+    if (unmatchedReferences.length) {
+      throw new Error(`${unmatchedReferences.length} database references have no matching Supabase object; cleanup was stopped.`);
+    }
+    const currentObjects = await listStorageObjects();
+    const currentByPath = new Map(currentObjects.map(object => [object.path, object]));
+    const changedObjects = objects.filter(object => {
+      const current = currentByPath.get(object.path);
+      return !current || current.size !== object.size || current.contentType !== object.contentType;
+    });
+    const initialPaths = new Set(paths);
+    const addedObjects = currentObjects.filter(object => !initialPaths.has(object.path));
+    if (changedObjects.length || addedObjects.length) {
+      throw new Error('Supabase uploads changed during migration; cleanup was stopped. Pause uploads and rerun the migration.');
+    }
+    for (let offset = 0; offset < paths.length; offset += 100) {
+      const { error: removeError } = await supabase.storage.from('uploads').remove(paths.slice(offset, offset + 100));
+      if (removeError) throw removeError;
+    }
+    const remainingObjects = await listStorageObjects();
+    if (remainingObjects.length) {
+      throw new Error(`${remainingObjects.length} Supabase objects remain after cleanup.`);
+    }
+    console.log(`Removed ${paths.length} migrated objects from the Supabase uploads bucket.`);
+  } else {
+    console.log('Supabase originals were retained. Add --delete-supabase to remove them after verified migration.');
+  }
 }

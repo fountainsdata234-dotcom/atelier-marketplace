@@ -78,7 +78,9 @@ New accounts are directed to the sign-in form after creation. To allow immediate
 
 To import legacy Firebase records once, place the Firebase Admin service-account JSON at the ignored path `server/firebase-service-account.json`, confirm the Supabase SQL files have been applied, and run `npm run migrate:firebase-to-supabase`. The migration is additive and safe to rerun. Firebase passwords cannot be exported as plain text, so migrated users must reset their password before signing in. Firebase is not required for normal app startup or Supabase-backed marketplace operations.
 
-All new user, listing, story, and admin style-reference uploads are stored in Cloudinary. Configure the server-only `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` values before enabling uploads. To migrate existing objects from the Supabase `uploads` bucket, first run `npm run migrate:supabase-media-to-cloudinary` for a dry run, then run `npm run migrate:supabase-media-to-cloudinary -- --apply`. The migration is resumable and rewrites matching database references only after each object is copied; it deliberately retains Supabase originals for rollback.
+All new user, listing, story, and admin style-reference uploads are stored in Cloudinary. Regular photos are resized and recompressed by the server before they are sent; story videos are limited in size and transformed by Cloudinary during upload. Configure the server-only `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` values before enabling uploads.
+
+To migrate existing objects from the Supabase `uploads` bucket, first run `npm run migrate:supabase-media-to-cloudinary -- --details` to inventory object counts, media types, sizes, and references. Then run `npm run migrate:supabase-media-to-cloudinary -- --apply` to compress/copy the files and rewrite database references; this keeps the Supabase originals. After reviewing the results, pause uploads and run `npm run migrate:supabase-media-to-cloudinary -- --apply --delete-supabase` to re-verify references and remove the copied objects from Supabase. Cleanup stops if references or bucket contents changed unexpectedly.
 
 ## Scripts
 
@@ -86,7 +88,7 @@ All new user, listing, story, and admin style-reference uploads are stored in Cl
 - `npm run build` — create a production build
 - `npm run server` — run the backend API server
 - `npm run migrate:firebase-to-supabase` — import legacy Firebase data once
-- `npm run migrate:supabase-media-to-cloudinary` — inventory legacy Supabase uploads; add `-- --apply` to migrate them
+- `npm run migrate:supabase-media-to-cloudinary` — inventory legacy Supabase uploads; add `-- --apply` to migrate them or `-- --apply --delete-supabase` to migrate, verify, and remove source objects
 - `npm run lint` — type-check the app
 - `npm run server:check` — type-check the server code
 
