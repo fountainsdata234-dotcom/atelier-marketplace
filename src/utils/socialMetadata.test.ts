@@ -31,6 +31,9 @@ describe('post share middleware', () => {
         description: 'A hand-finished outfit.',
         imageUrl: 'https://images.example.com/post.jpg',
         imageAlt: 'A model wearing the set',
+        imageType: 'image/png',
+        imageWidth: 640,
+        imageHeight: 480,
       }), { headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -43,9 +46,36 @@ describe('post share middleware', () => {
     expect(response.status).toBe(200);
     expect(result).toContain('<title>Aso &amp; Oke &quot;Weekend&quot; Set</title>');
     expect(result).toContain('property="og:image" content="https://images.example.com/post.jpg"');
+    expect(result).toContain('property="og:image:type" content="image/png"');
+    expect(result).toContain('property="og:image:width" content="640"');
+    expect(result).toContain('property="og:image:height" content="480"');
     expect(result).toContain('name="twitter:image" content="https://images.example.com/post.jpg"');
     expect(result).toContain('property="og:url" content="https://www.fabsattire.com/@maker/post/123e4567-e89b-42d3-a456-426614174000"');
     expect(result).not.toContain('Default image');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('serves post-specific metadata to crawlers that do not request text/html', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        title: 'The shared post',
+        description: 'A specific listing.',
+        imageUrl: 'https://images.example.com/shared-post.jpg',
+        imageAlt: 'Shared listing photo',
+      }), { headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await middleware(new Request(
+      'https://www.fabsattire.com/@maker/post/123e4567-e89b-42d3-a456-426614174000',
+      { headers: { accept: '*/*', 'user-agent': 'facebookexternalhit/1.1' } },
+    ));
+    const result = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(result).toContain('property="og:image" content="https://images.example.com/shared-post.jpg"');
+    expect(result).toContain('name="twitter:image" content="https://images.example.com/shared-post.jpg"');
+    expect(result).not.toContain('default.jpg');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
