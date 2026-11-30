@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUp, Download, X, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { User, ClothPost, AdminPromoPlan, BroadcastMessage, UserRole, AppNotification } from './types';
 import { storageService } from './services/storage';
+import { NeedleThreadBackground } from './components/NeedleThreadBackground';
 import { IntroLoader } from './components/IntroLoader';
 import { Navbar } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
@@ -1238,6 +1239,8 @@ export default function App() {
           />
         )}
       </AnimatePresence>
+
+      <NeedleThreadBackground isDarkMode={isDarkMode} />
 
       <AnimatePresence>
         {notifications.filter(item => !item.isRead).slice(0, 3).map(item => (
