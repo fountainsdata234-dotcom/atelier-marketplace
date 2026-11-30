@@ -2965,6 +2965,76 @@ app.delete('/api/profile', requireAuth, async (req: AuthenticatedRequest, res) =
   res.status(204).send();
 });
 
+app.get('/api/public/share/posts/:postId', async (req, res) => {
+  if (!isUuid(req.params.postId)) {
+    res.status(400).json({ error: 'Choose a valid post.', code: 'INVALID_POST' });
+    return;
+  }
+
+  try {
+    const post = await getPost(req.params.postId);
+    const author = post?.author as Record<string, unknown> | undefined;
+    const isPublicPost = Boolean(post
+      && post.status === 'published'
+      && post.moderation_status === 'approved'
+      && post.published_at
+      && !post.deleted_at
+      && post.is_blocked === false
+      && post.availability !== 'unavailable'
+      && post.availability !== 'sold_out'
+      && author?.is_blocked === false);
+
+    if (!post || !isPublicPost) {
+      res.status(404).json({ error: 'This post is no longer available.', code: 'POST_NOT_FOUND' });
+      return;
+    }
+
+    const imageAssets = Array.isArray(post.image_assets) ? post.image_assets : [];
+    const primaryAsset = imageAssets.find(asset => asset && typeof asset === 'object'
+      && typeof (asset as Record<string, unknown>).url === 'string'
+      && (asset as Record<string, unknown>).url);
+    const primaryAssetRecord = primaryAsset as Record<string, unknown> | undefined;
+    const imageCandidate = primaryAssetRecord?.url || post.image_url;
+    let imageUrl: URL;
+    try {
+      imageUrl = new URL(String(imageCandidate || ''));
+    } catch {
+      res.status(404).json({ error: 'This post image is unavailable.', code: 'IMAGE_NOT_FOUND' });
+      return;
+    }
+    if (imageUrl.protocol !== 'https:') {
+      res.status(404).json({ error: 'This post image is unavailable.', code: 'IMAGE_NOT_FOUND' });
+      return;
+    }
+
+    const title = listingText(post.title, 120);
+    const sellerName = listingText(author?.shop_name || author?.name, 100);
+    const description = listingText(post.description, 300) || `View ${title} on Fabsattire.`;
+    const imageAlt = listingText(post.image_alt, 180) || title;
+    const imageType = typeof primaryAssetRecord?.mime_type === 'string'
+      ? primaryAssetRecord.mime_type
+      : typeof primaryAssetRecord?.mimeType === 'string'
+        ? primaryAssetRecord.mimeType
+        : undefined;
+    const imageWidth = Number(primaryAssetRecord?.width);
+    const imageHeight = Number(primaryAssetRecord?.height);
+
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    res.json({
+      title: `${title}${sellerName ? ` by ${sellerName}` : ''} | Fabsattire`,
+      description,
+      imageUrl: imageUrl.href,
+      imageAlt,
+      ...(imageType ? { imageType } : {}),
+      ...(Number.isSafeInteger(imageWidth) && imageWidth > 0 ? { imageWidth } : {}),
+      ...(Number.isSafeInteger(imageHeight) && imageHeight > 0 ? { imageHeight } : {}),
+    });
+  } catch (error) {
+    console.error('Unable to load public post share metadata.', error);
+    res.status(503).json({ error: 'Post share details are temporarily unavailable.', code: 'SHARE_METADATA_UNAVAILABLE' });
+  }
+});
+
 app.get('/api/posts', async (req, res) => {
   const search = typeof req.query.q === 'string' ? listingText(req.query.q, 80) : '';
   try {
