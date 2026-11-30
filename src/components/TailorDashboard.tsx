@@ -139,6 +139,12 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
     if (initialStudioTab) setActiveStudioTab(initialStudioTab);
   }, [initialStudioTab]);
   const resetPostForm = () => {
+    imageAssets.forEach(asset => {
+      void api.discardListingImage(asset).catch(error => {
+        console.error('Unused listing image cleanup failed.', error);
+        setPostStatus({ type: 'error', message: safeCustomerErrorMessage(error, 'The unused image could not be removed from storage.') });
+      });
+    });
     setTitle('');
     setDescription('');
     setImageAlt('');
@@ -277,6 +283,12 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
       const uploadedAsset = await api.uploadListingImage(result.blob, `${Date.now()}-${file.name}`, setImageUploadProgress);
       URL.revokeObjectURL(result.url);
       lastCompression = result;
+      imageAssets.forEach(asset => {
+        void api.discardListingImage(asset).catch(error => {
+          console.error('Replaced listing image cleanup failed.', error);
+          setPostStatus({ type: 'error', message: safeCustomerErrorMessage(error, 'The replaced image could not be removed from storage.') });
+        });
+      });
       setImageAssets([uploadedAsset]);
       setImageUrl(uploadedAsset.url);
       setCompressionStats(lastCompression);
@@ -368,13 +380,26 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
       },
       imageUrl: imageUrl.trim(),
       imageAlt: imageAlt.trim() || `${postTitle} by ${currentUser.shopName || currentUser.name}`,
-      imageHostSource: compressionStats ? `Supabase Storage (${compressionStats.compressedSizeKb}KB)` : 'External Link'
+      imageHostSource: compressionStats ? `Cloudinary (${compressionStats.compressedSizeKb}KB)` : 'Cloudinary'
     };
 
+    const previousListing = editingListingId ? sellerListings.find(post => post.id === editingListingId) : undefined;
+    const previousAssets: ListingImageAsset[] = previousListing
+      ? (previousListing.imageAssets?.length ? previousListing.imageAssets : [{ url: previousListing.imageUrl }])
+      : [];
+    let mediaCleanupFailed = false;
     try {
       const createdPost = editingListingId
         ? await api.updateListing(editingListingId, { ...postData, intent })
         : await api.createPost({ ...postData, intent });
+      if (editingListingId) {
+        try {
+          await Promise.all(previousAssets.map(asset => api.discardListingImage(asset)));
+        } catch (error) {
+          mediaCleanupFailed = true;
+          console.error('Replaced listing image cleanup failed after saving the listing.', error);
+        }
+      }
       const cachedPosts = storageService.getPosts();
       const normalizedPost = {
         ...(cachedPosts.find(item => item.id === createdPost.id) || {}),
@@ -395,7 +420,9 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
       return;
     }
 
-    setPostStatus({ type: 'success', message: intent === 'draft' ? 'Draft saved. It is visible only in your studio.' : 'Listing submitted for review and will appear in the marketplace after approval.' });
+    setPostStatus(mediaCleanupFailed
+      ? { type: 'error', message: 'Your listing was saved, but a replaced image could not be removed from storage. Please contact support so it can be cleaned up.' }
+      : { type: 'success', message: intent === 'draft' ? 'Draft saved. It is visible only in your studio.' : 'Listing submitted for review and will appear in the marketplace after approval.' });
     resetPostForm();
   };
 
@@ -764,7 +791,21 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                     </div>
                     {imageUrl && <div className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-neutral-900">
                       <PostImage src={imageAssets.find(asset => asset.url === imageUrl)?.thumbnailUrl || imageUrl} alt={title || 'Selected post photo'} className="aspect-[4/3] w-full" />
-                      <button type="button" onClick={() => { setImageAssets([]); setImageUrl(''); }} aria-label="Remove selected photo" className="absolute right-3 top-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-semibold text-white">Remove</button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await Promise.all(imageAssets.map(asset => api.discardListingImage(asset)));
+                            setImageAssets([]);
+                            setImageUrl('');
+                          } catch (error) {
+                            console.error('Selected listing image cleanup failed.', error);
+                            setPostStatus({ type: 'error', message: safeCustomerErrorMessage(error, 'The selected image could not be removed from storage.') });
+                          }
+                        }}
+                        aria-label="Remove selected photo"
+                        className="absolute right-3 top-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-semibold text-white"
+                      >Remove</button>
                     </div>}
                   </div>
                   <div className="space-y-5">
@@ -815,7 +856,14 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                           aria-label={`View ${post.title || 'post image'} full screen`}
                           className="absolute inset-0 z-10 h-full w-full cursor-zoom-in"
                         >
-                          <PostImage src={post.imageUrl} alt={post.title} className="h-full w-full" imageClassName="brightness-110 saturate-110" referrerPolicy="no-referrer" />
+                          <PostImage
+                            src={post.imageUrl}
+                            fallbackSrc={post.imageAssets?.find(asset => asset.url === post.imageUrl)?.thumbnailUrl || post.imageAssets?.[0]?.thumbnailUrl}
+                            alt={post.title}
+                            className="h-full w-full"
+                            imageClassName="brightness-110 saturate-110"
+                            referrerPolicy="no-referrer"
+                          />
                         </button>
                         <button type="button" onClick={() => handleDeletePost(post.id)} title="Delete post" className="absolute right-2 top-2 z-20 rounded-lg bg-black/70 p-1.5 text-white transition-colors hover:bg-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
                       </div>

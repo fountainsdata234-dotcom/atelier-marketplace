@@ -14,15 +14,15 @@ export function getRoleLabel(role: UserRole): string {
   return 'Buyer';
 }
 
-const RESERVED_IDENTITY_PATTERN = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator)([\s_.-]|$)/i;
+const RESERVED_IDENTITY_PATTERN = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator|oba)([\s_.-]|$)/i;
 
 export function validatePublicIdentity(name: string, handle = '', shopName = ''): string | null {
   const values = [name, handle, shopName];
   if (values.some(value => RESERVED_IDENTITY_PATTERN.test(value))) {
-    return 'Admin, owner, boss, and administrator names or handles are reserved for the site owner.';
+    return 'Admin, OBA, owner, boss, and administrator names or handles are reserved for the site owner.';
   }
   const normalizedHandle = handle.trim().replace(/^@/, '').toLowerCase();
-  if (['admin', 'administrator', 'owner', 'siteowner', 'boss', 'superadmin'].includes(normalizedHandle.replace(/[\s_.-]/g, ''))) {
+  if (['admin', 'administrator', 'owner', 'siteowner', 'boss', 'superadmin', 'oba'].includes(normalizedHandle.replace(/[\s_.-]/g, ''))) {
     return 'This handle is reserved for the site owner.';
   }
   const ownerAliases = ['fountainsdata', 'fountainsdata234', 'fountainsdata234@gmail.com'];

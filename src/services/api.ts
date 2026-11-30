@@ -51,7 +51,6 @@ async function getAuthTokenForRequest() {
 function isCacheablePublicRead(path: string, method: string, token: string | null) {
   if (method !== 'GET' || token) return false;
   return path === '/api/posts'
-    || path === '/api/users'
     || path === '/api/promo-plans'
     || path.startsWith('/api/location/')
     || path.startsWith('/api/marketplace/feed?')
@@ -175,6 +174,9 @@ async function performRequest<T>(
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    if (response.status === 403 && body.code === 'ACCOUNT_BLOCKED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('atelier_account_blocked'));
+    }
     const requestError = new Error(customerMessageForHttpError(response.status, body.error, path, body.code));
     if ([502, 503, 504].includes(response.status)
       && method === 'GET'
@@ -561,6 +563,11 @@ export const api = {
     return asset;
   },
   deletePost: (postId: string) => request<void>(`/api/posts/${postId}`, { method: 'DELETE' }),
+  discardListingImage: (asset: Pick<ListingImageAsset, 'url' | 'thumbnailUrl'>) =>
+    request<{ ok: boolean }>('/api/uploads/listing-image', {
+      method: 'DELETE',
+      body: JSON.stringify(asset),
+    }),
   toggleLike: (postId: string) => request<{ isLiked: boolean; likesCount: number }>(`/api/posts/${postId}/like`, { method: 'POST' }),
   toggleSave: (postId: string) => request<{ isSaved: boolean; savesCount: number }>(`/api/posts/${postId}/save`, { method: 'POST' }),
   recordDiscoveryEvent: (itemId: string, eventType: DiscoveryEventType, sessionId: string) => request<DiscoveryEvent>('/api/discovery-events', { method: 'POST', body: JSON.stringify({ itemId, eventType, sessionId }) }),

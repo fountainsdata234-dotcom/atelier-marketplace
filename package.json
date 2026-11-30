@@ -15,6 +15,7 @@
     "test": "node ./node_modules/vitest/vitest.mjs run",
     "migrate:firebase-to-supabase": "node --env-file-if-exists=.env.local scripts/migrate-firebase-to-supabase.mjs",
     "migrate:supabase-media-to-cloudinary": "node --env-file-if-exists=.env.local scripts/migrate-supabase-media-to-cloudinary.mjs",
+    "reconcile:cloudinary-media": "node --env-file-if-exists=.env.local scripts/reconcile-cloudinary-media.mjs",
     "server:check": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.server.json",
     "clean": "rm -rf dist server.js",
     "lint": "node ./node_modules/typescript/bin/tsc --noEmit",

@@ -10,7 +10,7 @@ import type { Transaction } from 'firebase-admin/firestore';
 import multer from 'multer';
 import sharp from 'sharp';
 import { GoogleGenAI } from '@google/genai';
-import { cloudinary, cloudinaryConfigured, isOwnedCloudinaryImageUrl } from './cloudinaryMedia.js';
+import { cloudinary, cloudinaryConfigured, deleteCloudinaryUserMedia, isOwnedCloudinaryImageUrl } from './cloudinaryMedia.js';
 import { listLocationCountries, listLocationCurrencies, listLocationRegions, resolveMapLocation, searchLocationCities } from './locationData.js';
 import { adminAuth, firebaseAdminEnabled, firestore } from './firebaseAdmin.js';
 import type { UserLocation, UserRole } from '../src/types.js';
@@ -91,6 +91,8 @@ import {
   listMarketplaceStyleReferences,
   createMarketplaceStyleReferences,
   deleteMarketplaceStyleReference,
+  getMarketplaceStyleReferenceStoragePath,
+  getListingMediaPublicIds,
   removeUserFromFollowers,
   getUsers,
   findNearbySellers,
@@ -112,6 +114,7 @@ import {
   updateAuthorPromotion,
   uploadImage,
   deleteUpload,
+  deleteUnreferencedListingMedia,
   updateProfile,
   upsertProfile,
   listActiveStories,
@@ -156,15 +159,22 @@ const bossIdentity = {
   phone: process.env.BOSS_PHONE?.trim() || 'Phone not published in environment config',
 };
 
-const reservedIdentityPattern = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator)([\s_.-]|$)/i;
+const reservedIdentityPattern = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator|oba)([\s_.-]|$)/i;
 const normalizeReservedIdentity = (value: string) => value.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function isReservedPublicIdentity(value: string, includeOwnerIdentity = false) {
   if (!value.trim()) return false;
   const normalized = normalizeReservedIdentity(value);
-  if (reservedIdentityPattern.test(value) || ['admin', 'administrator', 'owner', 'siteowner', 'boss', 'superadmin', 'superadministrator'].includes(normalized.replace(/\s+/g, ''))) return true;
+  if (reservedIdentityPattern.test(value) || ['admin', 'administrator', 'owner', 'siteowner', 'boss', 'superadmin', 'superadministrator', 'oba'].includes(normalized.replace(/\s+/g, ''))) return true;
   if (!includeOwnerIdentity) return false;
   const ownerValues = [bossIdentity.name, bossIdentity.email.split('@')[0]];
   return ownerValues.some(ownerValue => normalized === normalizeReservedIdentity(ownerValue));
+}
+
+function isPublicProfileVisible(profile: Record<string, unknown>) {
+  if (profile.is_blocked === true || profile.isBlocked === true) return false;
+  if (profile.role === 'admin') return true;
+  return !['name', 'handle', 'shop_name', 'shopName'].some(field =>
+    isReservedPublicIdentity(String(profile[field] || ''), true));
 }
 
 const geminiUsageTracker = {
@@ -496,11 +506,10 @@ interface StoredMessage {
 }
 
 const DISCOVERY_EVENT_TYPES = new Set(['VIEW', 'LIKE', 'SAVE', 'SHARE', 'ENQUIRY']);
-const PUBLIC_CACHE_TTL_MS = 60_000;
-const PUBLIC_CACHE_STALE_MS = 15 * 60_000;
+const PUBLIC_CACHE_TTL_MS = 15_000;
+const PUBLIC_CACHE_STALE_MS = 60_000;
 const WEB_APP_URL = process.env.APP_URL?.trim() || 'https://www.fabsattire.com';
 let postsCache: { expiresAt: number; staleUntil: number; value: unknown } | null = null;
-let usersCache: { expiresAt: number; value: unknown } | null = null;
 const marketplaceFeedCache = new Map<string, { expiresAt: number; staleUntil: number; value: unknown }>();
 const reverseGeocodeCache = new Map<string, { expiresAt: number; value: Record<string, unknown> }>();
 const reverseGeocodeRateLimit = new Map<string, number>();
@@ -621,12 +630,11 @@ function setMarketplaceResponseCacheHeaders(req: Request, res: Response) {
     res.setHeader('Cache-Control', 'private, no-store');
     return;
   }
-  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=900, stale-if-error=86400');
+  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=15, stale-while-revalidate=30');
 }
 
 function invalidatePublicCaches() {
   postsCache = null;
-  usersCache = null;
   marketplaceFeedCache.clear();
 }
 
@@ -830,7 +838,10 @@ function optionalAuth(req: AuthenticatedRequest, res: Response, next: NextFuncti
 
 function requireActiveAccount(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (req.authUser?.blocked) {
-    res.status(403).json({ error: 'This account is blocked. Publishing and messaging are disabled until an administrator unblocks it.' });
+    res.status(403).json({
+      code: 'ACCOUNT_BLOCKED',
+      error: 'This account is blocked. Marketplace activity is disabled until an administrator reviews your petition.',
+    });
     return;
   }
   next();
@@ -838,7 +849,10 @@ function requireActiveAccount(req: AuthenticatedRequest, res: Response, next: Ne
 
 function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (req.authUser?.blocked) {
-    res.status(403).json({ error: 'Blocked accounts cannot access administrator tools.' });
+    res.status(403).json({
+      code: 'ACCOUNT_BLOCKED',
+      error: 'This account is blocked and cannot access administrator tools.',
+    });
     return;
   }
   if (!req.authUser?.admin) {
@@ -1501,7 +1515,6 @@ app.put('/api/profile/business-location', requireAuth, requireActiveAccount, asy
       locationConfirmedAt: confirmedAt,
       updatedAt: confirmedAt,
     });
-    usersCache = null;
     res.set('Cache-Control', 'private, no-store');
     res.json(location);
   } catch (error) {
@@ -1604,7 +1617,7 @@ app.get('/api/location/countries/:countryCode/states/:regionCode/cities', (req, 
   res.json(cities);
 });
 
-app.post('/api/push/subscribe', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/push/subscribe', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
   if (!token || token.length > 4096) {
     res.status(400).json({ error: 'A valid push subscription token is required.' });
@@ -1641,7 +1654,7 @@ app.post('/api/push/subscribe', requireAuth, async (req: AuthenticatedRequest, r
   }
 });
 
-app.get('/api/seller-collections', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/seller-collections', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   if (supabaseDataEnabled) {
     res.json(snakeToCamel(await getSellerCollections(req.authUser!.uid)));
     return;
@@ -1652,12 +1665,22 @@ app.get('/api/seller-collections', requireAuth, async (req: AuthenticatedRequest
 });
 
 app.get('/api/public/seller-collections', async (req: Request, res: Response) => {
+  res.set('Cache-Control', 'no-store');
   if (supabaseDataEnabled) {
-    res.json(snakeToCamel(await getAllSellerCollections()));
+    const collections = await getAllSellerCollections();
+    res.json(snakeToCamel(collections
+      .filter(collection => isPublicProfileVisible((collection.seller || {}) as Record<string, unknown>))
+      .map(({ seller: _seller, ...collection }) => collection)));
     return;
   }
   const snapshot = await firestore.collectionGroup('sellerCollections').orderBy('createdAt', 'desc').limit(200).get();
-  res.json(snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as Record<string, unknown>) })));
+  const profiles = await firestore.collection('profiles').get();
+  const publicProfileIds = new Set(profiles.docs
+    .filter(doc => isPublicProfileVisible(doc.data() as Record<string, unknown>))
+    .map(doc => doc.id));
+  res.json(snapshot.docs
+    .filter(doc => publicProfileIds.has(doc.ref.parent.parent?.id || String(doc.data().sellerId || '')))
+    .map(doc => ({ id: doc.id, ...(doc.data() as Record<string, unknown>) })));
 });
 
 app.get('/api/marketplace/style-references', async (req: Request, res: Response) => {
@@ -1778,7 +1801,7 @@ app.delete('/api/admin/style-references/:referenceId', requireAuth, requireActiv
     return;
   }
 
-  const storagePath = await deleteMarketplaceStyleReference(referenceId);
+  const storagePath = await getMarketplaceStyleReferenceStoragePath(referenceId);
   if (!storagePath) {
     res.status(404).json({ error: 'This style reference could not be found.' });
     return;
@@ -1787,13 +1810,18 @@ app.delete('/api/admin/style-references/:referenceId', requireAuth, requireActiv
     await deleteUpload(storagePath);
   } catch (error) {
     console.error('Style reference image cleanup failed.', error);
-    res.status(500).json({ error: 'The style reference was removed, but its stored image could not be cleaned up.' });
+    res.status(500).json({ error: 'The style reference was not removed because its stored image could not be cleaned up.' });
+    return;
+  }
+  const deletedStoragePath = await deleteMarketplaceStyleReference(referenceId);
+  if (!deletedStoragePath) {
+    res.status(404).json({ error: 'This style reference was already removed.' });
     return;
   }
   res.status(204).send();
 });
 
-app.post('/api/seller-collections', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/seller-collections', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   const profile = await readProfile(req.authUser!.uid);
   if (profile?.role !== 'tailor' && profile?.role !== 'fabric_seller') {
     res.status(403).json({ error: 'Only tailor and fabric seller accounts can publish collections.' });
@@ -1846,7 +1874,7 @@ app.post('/api/seller-collections', requireAuth, async (req: AuthenticatedReques
   res.status(201).json({ id: saved.id, ...(saved.data() as Record<string, unknown>) });
 });
 
-app.delete('/api/seller-collections/:collectionId', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.delete('/api/seller-collections/:collectionId', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   const collectionId = String(req.params.collectionId || '').trim();
   if (!collectionId) {
     res.status(400).json({ error: 'A collection is required.' });
@@ -1860,7 +1888,7 @@ app.delete('/api/seller-collections/:collectionId', requireAuth, async (req: Aut
   res.status(204).send();
 });
 
-app.delete('/api/push/subscribe', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.delete('/api/push/subscribe', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
   if (!token || token.length > 4096) {
     res.status(400).json({ error: 'A valid push subscription token is required.' });
@@ -1993,20 +2021,24 @@ async function cleanupExpiredStories() {
   if (expiredStoryCleanupRunning) return;
   expiredStoryCleanupRunning = true;
   try {
-    const expired = await listExpiredStories();
-    const cleanedIds: string[] = [];
-    await Promise.all(expired.map(async story => {
-      try {
-        await removeStoryMedia(story);
-        cleanedIds.push(String(story.id));
-      } catch (error) {
-        console.warn('Expired story media cleanup failed; record retained for retry.', {
-          storyId: story.id,
-          error,
-        });
-      }
-    }));
-    await deleteExpiredStoriesByIds(cleanedIds);
+    while (true) {
+      const expired = await listExpiredStories();
+      if (expired.length === 0) break;
+      const cleanedIds: string[] = [];
+      await Promise.all(expired.map(async story => {
+        try {
+          await removeStoryMedia(story);
+          cleanedIds.push(String(story.id));
+        } catch (error) {
+          console.warn('Expired story media cleanup failed; record retained for retry.', {
+            storyId: story.id,
+            error,
+          });
+        }
+      }));
+      if (cleanedIds.length === 0) break;
+      await deleteExpiredStoriesByIds(cleanedIds);
+    }
   } finally {
     expiredStoryCleanupRunning = false;
   }
@@ -2032,7 +2064,8 @@ app.get('/api/stories', async (req: AuthenticatedRequest, res) => {
     } catch (error) {
       console.warn('Expired story lookup failed', error);
     }
-    const stories = await listActiveStories();
+    const stories = (await listActiveStories()).filter(story =>
+      isPublicProfileVisible((story.author || {}) as Record<string, unknown>));
     const counts = await getStoryCounts(stories.map(story => String(story.id)), req.authUser?.uid);
     res.json(stories.map(story => ({
       id: String(story.id),
@@ -2157,12 +2190,16 @@ app.delete('/api/stories/:storyId', requireAuth, requireActiveAccount, async (re
   try {
     const story = await listActiveStories();
     const target = story.find(item => String(item.id) === String(req.params.storyId));
-    if (!target || String(target.tailor_id) !== req.authUser!.uid) {
+    if (!target) {
       res.status(404).json({ error: 'Story not found.' });
       return;
     }
+    if (String(target.tailor_id) !== req.authUser!.uid && !req.authUser!.admin) {
+      res.status(403).json({ error: 'You cannot delete this story.' });
+      return;
+    }
     await removeStoryMedia(target);
-    const deleted = await deleteStory(String(req.params.storyId), req.authUser!.uid);
+    const deleted = await deleteStory(String(req.params.storyId), String(target.tailor_id));
     if (!deleted) throw new Error('Story record was not deleted after media cleanup.');
     res.status(204).send();
   } catch (error) {
@@ -2315,6 +2352,24 @@ app.post('/api/upload', requireAuth, requireActiveAccount, requireAbuseLimit('im
   }
 });
 
+app.delete('/api/uploads/listing-image', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
+  const ownerId = req.authUser!.uid;
+  const urls = [req.body?.url, req.body?.thumbnailUrl].filter((value): value is string => typeof value === 'string');
+  if (!urls.some(url => isOwnedCloudinaryImageUrl(url, ownerId))) {
+    res.status(400).json({ error: 'Choose a listing image uploaded to your account.' });
+    return;
+  }
+  try {
+    const publicIds = getListingMediaPublicIds(urls, ownerId);
+    await deleteUnreferencedListingMedia(ownerId, publicIds);
+    invalidatePublicCaches();
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Unattached listing image cleanup failed.', error);
+    res.status(503).json({ error: 'The image could not be removed from storage. Please try again.' });
+  }
+});
+
 app.get('/api/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
   let profile = await readProfile(req.authUser!.uid);
   if (!profile) {
@@ -2362,7 +2417,7 @@ app.get('/api/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
   res.json({ id: req.authUser!.uid, ...snakeToCamel(profile) });
 });
 
-app.get('/api/notifications', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.get('/api/notifications', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (supabaseDataEnabled) {
     res.json(snakeToCamel(await getNotifications(req.authUser!.uid)));
     return;
@@ -2372,7 +2427,7 @@ app.get('/api/notifications', requireAuth, async (req: AuthenticatedRequest, res
   res.json(snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as Record<string, unknown>) })));
 });
 
-app.get('/api/inbox/unread-count', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.get('/api/inbox/unread-count', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (supabaseDataEnabled) {
     res.json({ count: await getUnreadInboxCount(req.authUser!.uid) });
     return;
@@ -2392,7 +2447,7 @@ app.get('/api/inbox/unread-count', requireAuth, async (req: AuthenticatedRequest
   res.json({ count: messages.data().count + notifications.data().count });
 });
 
-app.post('/api/notifications/read', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.post('/api/notifications/read', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (supabaseDataEnabled) {
     await markNotificationsRead(req.authUser!.uid);
   } else {
@@ -2836,7 +2891,7 @@ app.put('/api/profile', requireAuth, requireActiveAccount, async (req: Authentic
   if (!isAdminProfile) {
     const reservedField = ['name', 'handle', 'shopName'].find(field => isReservedPublicIdentity(String(profile[field] || ''), true));
     if (reservedField) {
-      res.status(400).json({ error: 'Admin, owner, boss, site-owner, and the owner’s identity are reserved and cannot be used by another account.' });
+      res.status(400).json({ error: 'Admin, OBA, owner, boss, site-owner, and the owner’s identity are reserved and cannot be used by another account.' });
       return;
     }
   }
@@ -2906,7 +2961,7 @@ app.put('/api/profile', requireAuth, requireActiveAccount, async (req: Authentic
   res.json(saved.data());
 });
 
-app.post('/api/profile/warning/acknowledge', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.post('/api/profile/warning/acknowledge', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   const uid = req.authUser!.uid;
   const profile = await readProfile(uid);
   if (!profile || !['tailor', 'fabric_seller'].includes(String(profile.role))) {
@@ -2925,6 +2980,7 @@ app.delete('/api/profile', requireAuth, async (req: AuthenticatedRequest, res) =
     res.status(204).send();
     return;
   }
+  await deleteCloudinaryUserMedia(uid);
   const postsSnapshot = await firestore.collection('posts').where('authorId', '==', uid).get();
   const messages = await Promise.all([
     firestore.collection('messages').where('senderId', '==', uid).get(),
@@ -3036,6 +3092,7 @@ app.get('/api/public/share/posts/:postId', async (req, res) => {
 });
 
 app.get('/api/posts', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const search = typeof req.query.q === 'string' ? listingText(req.query.q, 80) : '';
   try {
     if (!search && postsCache && postsCache.expiresAt > Date.now()) {
@@ -3750,15 +3807,11 @@ async function listAllAuthUsers() {
 }
 
 app.get('/api/users', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
-    if (usersCache && usersCache.expiresAt > Date.now()) {
-      res.json(usersCache.value);
-      return;
-    }
-
     if (supabaseDataEnabled) {
       const profiles = await getUsers();
-      const users = profiles.map(profile => {
+      const users = profiles.filter(profile => isPublicProfileVisible(profile as Record<string, unknown>)).map(profile => {
         const role = ['tailor', 'fabric_seller', 'buyer', 'admin'].includes(String(profile.role)) ? String(profile.role) : 'buyer';
         const name = String(profile.name || 'Atelier Member');
         return {
@@ -3774,7 +3827,6 @@ app.get('/api/users', async (_req, res) => {
           createdAt: String(profile.created_at || new Date().toISOString()),
         };
       });
-      usersCache = { expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS, value: users };
       res.json(users);
       return;
     }
@@ -3786,8 +3838,13 @@ app.get('/api/users', async (_req, res) => {
     } catch (error) {
       console.warn('Firebase Auth unavailable; serving profile-backed users.', error);
     }
+    const blockedProfileIds = new Set(profileSnapshot.docs
+      .filter(doc => doc.data().isBlocked === true || doc.data().is_blocked === true)
+      .map(doc => doc.id));
     const profiles = new Map(profileSnapshot.docs.map(doc => [doc.id, doc.data() as Record<string, unknown>]));
-    const userRecords = authUsers.length > 0 ? authUsers : profileSnapshot.docs.map(doc => ({
+    const userRecords = authUsers.length > 0
+      ? authUsers.filter(user => !blockedProfileIds.has(user.uid) && !user.disabled)
+      : profileSnapshot.docs.filter(doc => !blockedProfileIds.has(doc.id)).map(doc => ({
       uid: doc.id,
       email: '',
       displayName: '',
@@ -3827,8 +3884,7 @@ app.get('/api/users', async (_req, res) => {
       };
     });
 
-    usersCache = { expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS, value: users };
-    res.json(users);
+    res.json(users.filter(user => isPublicProfileVisible(user as Record<string, unknown>)));
   } catch (error) {
     console.error('Unable to load registered users', error);
     res.status(503).json({ error: 'Registered-user data is temporarily unavailable. Please try again shortly.' });
@@ -4980,7 +5036,7 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Authenticate
   }
 });
 
-app.post('/api/users/:uid/follow', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.post('/api/users/:uid/follow', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (req.params.uid === req.authUser!.uid) {
     res.status(400).json({ error: 'You cannot follow your own account.' });
     return;
@@ -5155,7 +5211,7 @@ app.put('/api/me/blocked-sellers/:sellerId', requireAuth, requireActiveAccount, 
   res.json({ blocked: outcome === 'blocked' });
 });
 
-app.get('/api/discovery-events', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.get('/api/discovery-events', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (supabaseDataEnabled) {
     const events = await getDiscoveryEvents(req.authUser!.uid);
     res.json(events.filter(event => event.item_id && DISCOVERY_EVENT_TYPES.has(String(event.event_type))));
@@ -5172,7 +5228,7 @@ app.get('/api/discovery-events', requireAuth, async (req: AuthenticatedRequest, 
   res.json(events);
 });
 
-app.post('/api/discovery-events', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.post('/api/discovery-events', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   const itemId = typeof req.body?.itemId === 'string' ? req.body.itemId.trim().slice(0, 160) : '';
   const eventType = typeof req.body?.eventType === 'string' ? req.body.eventType : '';
   const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim().slice(0, 120) : '';
@@ -5192,7 +5248,7 @@ app.post('/api/discovery-events', requireAuth, async (req: AuthenticatedRequest,
   res.status(201).json({ id: created.id, ...event });
 });
 
-app.get('/api/listings/mine', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.get('/api/listings/mine', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   try {
     const listings = await getSellerListings(req.authUser!.uid);
     const [viewCountsResult, interactions] = await Promise.all([
@@ -5846,11 +5902,11 @@ app.patch('/api/admin/abuse-flags/:flagId', requireAuth, requireAdmin, async (re
   }
 });
 
-app.post('/api/posts/:postId/rating', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.post('/api/posts/:postId/rating', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   res.status(410).json({ error: 'Star-only ratings are retired. Please submit a firsthand review instead.' });
 });
 
-app.get('/api/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.get('/api/messages', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (supabaseDataEnabled) {
     res.json(snakeToCamel(await getMessages(req.authUser!.uid)));
     return;
@@ -5863,7 +5919,7 @@ app.get('/api/messages', requireAuth, async (req: AuthenticatedRequest, res) => 
   res.json(messages);
 });
 
-app.post('/api/messages/read', requireAuth, async (req: AuthenticatedRequest, res) => {
+app.post('/api/messages/read', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (supabaseDataEnabled) {
     await markMessagesRead(req.authUser!.uid);
     res.status(204).send();
@@ -6093,6 +6149,15 @@ app.delete('/api/posts/:postId', requireAuth, requireActiveAccount, async (req: 
       res.status(403).json({ error: 'You cannot delete this listing.' });
       return;
     }
+    const ownerId = String(listing.author_id);
+    try {
+      const publicIds = getListingMediaPublicIds([listing.image_url, listing.image_assets], ownerId);
+      await deleteUnreferencedListingMedia(ownerId, publicIds, String(listing.id));
+    } catch (error) {
+      console.error('Listing image cleanup failed; the listing was not deleted.', error);
+      res.status(503).json({ error: 'The listing was not deleted because its images could not be removed from storage.' });
+      return;
+    }
     await softDeleteListing(req.params.postId, new Date().toISOString());
     await recordListingChange(req.params.postId, req.authUser!.uid, 'deleted');
     invalidatePublicCaches();
@@ -6120,7 +6185,7 @@ app.delete('/api/posts/:postId', requireAuth, requireActiveAccount, async (req: 
   res.status(204).send();
 });
 
-app.post('/api/fabric-requests', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/fabric-requests', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   const input = req.body || {};
   const quantity = Number(input.quantity);
   const postId = typeof input.postId === 'string' ? input.postId : '';
@@ -6200,7 +6265,7 @@ app.post('/api/fabric-requests', requireAuth, async (req: AuthenticatedRequest, 
   res.status(201).json({ id: created.id, ...request });
 });
 
-app.get('/api/fabric-requests', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/fabric-requests', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   if (supabaseDataEnabled) {
     const records = await getFabricRequests(req.authUser!.uid);
     const unique = new Map<string, Record<string, unknown>>();
@@ -6219,7 +6284,7 @@ app.get('/api/fabric-requests', requireAuth, async (req: AuthenticatedRequest, r
   res.json(requests);
 });
 
-app.patch('/api/fabric-requests/:requestId/status', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+app.patch('/api/fabric-requests/:requestId/status', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   const status = ['new', 'reviewed', 'quoted', 'closed'].includes(req.body?.status) ? req.body.status : null;
   const requestRef = firestore.collection('fabricRequests').doc(req.params.requestId);
   const requestSnapshot = await requestRef.get();
@@ -6313,7 +6378,6 @@ app.post('/api/admin/users/:uid/block', requireAuth, requireAdmin, async (req: A
     enforcementReason: reason,
     enforcementActorId: req.authUser!.uid,
   }, { merge: true });
-  await adminAuth.updateUser(req.params.uid, { disabled: blocked });
   res.json({ ok: true, blocked });
 });
 
@@ -6351,6 +6415,7 @@ app.delete('/api/admin/sellers/:uid', requireAuth, requireAdmin, async (req: Aut
     return;
   }
 
+  await deleteCloudinaryUserMedia(uid);
   const postsSnapshot = await firestore.collection('posts').where('authorId', '==', uid).get();
   const messages = await Promise.all([
     firestore.collection('messages').where('senderId', '==', uid).get(),
@@ -6404,7 +6469,7 @@ app.listen(port, () => {
       }
     };
     void cleanupStories();
-    const storyCleanupTimer = setInterval(() => { void cleanupStories(); }, 5 * 60 * 1000);
+    const storyCleanupTimer = setInterval(() => { void cleanupStories(); }, 60 * 1000);
     storyCleanupTimer.unref();
     void cleanupInbox();
     const inboxCleanupTimer = setInterval(() => { void cleanupInbox(); }, 5 * 60 * 1000);

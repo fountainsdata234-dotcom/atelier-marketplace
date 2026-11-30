@@ -3,6 +3,7 @@ import { parseMarketplaceSearch } from '../src/utils/marketplaceSearch.js';
 import {
   deleteCloudinaryImage,
   deleteCloudinaryUserMedia,
+  parseCloudinaryImagePublicId,
   uploadCloudinaryImage,
 } from './cloudinaryMedia.js';
 
@@ -72,7 +73,8 @@ export type StoryRecord = Record<string, unknown>;
 export async function listActiveStories(): Promise<StoryRecord[]> {
   const { data, error } = await requireClient()
     .from('tailor_stories')
-    .select('*')
+    .select('*, author:profiles!tailor_stories_tailor_id_fkey!inner(is_blocked,role,name,handle,shop_name)')
+    .eq('author.is_blocked', false)
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false });
   if (error) throw normalizeError(error);
@@ -344,7 +346,8 @@ export async function getSellerCollections(userId: string): Promise<ProfileRecor
 export async function getAllSellerCollections(limit = 200): Promise<ProfileRecord[]> {
   const { data, error } = await requireClient()
     .from('seller_collections')
-    .select('*')
+    .select('*, seller:profiles!seller_collections_seller_id_fkey!inner(is_blocked,role,name,handle,shop_name)')
+    .eq('seller.is_blocked', false)
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw normalizeError(error);
@@ -434,6 +437,16 @@ export async function createMarketplaceStyleReferences(
     .select('id,image_url,created_at');
   if (error) throw normalizeError(error);
   return data || [];
+}
+
+export async function getMarketplaceStyleReferenceStoragePath(referenceId: string): Promise<string | null> {
+  const { data, error } = await requireClient()
+    .from('marketplace_style_references')
+    .select('storage_path')
+    .eq('id', referenceId)
+    .maybeSingle();
+  if (error) throw normalizeError(error);
+  return typeof data?.storage_path === 'string' ? data.storage_path : null;
 }
 
 export async function deleteMarketplaceStyleReference(referenceId: string): Promise<string | null> {
@@ -1096,9 +1109,96 @@ export async function softDeleteListing(listingId: string, deletedAt: string): P
   const { error } = await requireClient().from('posts').update({
     deleted_at: deletedAt,
     status: 'archived',
+    image_url: '',
+    image_assets: [],
     updated_at: deletedAt,
   }).eq('id', listingId).is('deleted_at', null);
   if (error) throw normalizeError(error);
+}
+
+export function getListingMediaPublicIds(value: unknown, ownerId: string): string[] {
+  const publicIds = new Set<string>();
+  const visit = (item: unknown) => {
+    if (typeof item === 'string') {
+      let url: URL;
+      try {
+        url = new URL(item);
+      } catch {
+        return;
+      }
+      const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim() || '';
+      if (url.hostname !== 'res.cloudinary.com') return;
+      if (!cloudName) throw new Error('Cloudinary is not configured to verify listing media.');
+      if (!url.pathname.startsWith(`/${cloudName}/`)) return;
+      const publicId = parseCloudinaryImagePublicId(item, cloudName);
+      if (!publicId) throw new Error('A listing image could not be verified with Cloudinary.');
+      if (publicId.startsWith(`posts/${ownerId}/`)) publicIds.add(publicId);
+      return;
+    }
+    if (Array.isArray(item)) {
+      item.forEach(visit);
+      return;
+    }
+    if (item && typeof item === 'object') Object.values(item).forEach(visit);
+  };
+  visit(value);
+  return [...publicIds];
+}
+
+export async function deleteUnreferencedListingMedia(
+  ownerId: string,
+  publicIds: string[],
+  excludeListingId?: string,
+): Promise<void> {
+  const candidates = new Set(publicIds.filter(publicId => publicId.startsWith(`posts/${ownerId}/`)));
+  if (candidates.size === 0) return;
+
+  const referenced = new Set<string>();
+  const supabase = requireClient();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('posts')
+      .select('id,image_url,image_assets')
+      .is('deleted_at', null)
+      .range(offset, offset + pageSize - 1);
+    if (error) throw normalizeError(error);
+    for (const post of data || []) {
+      if (String(post.id) === excludeListingId) continue;
+      getListingMediaPublicIds([post.image_url, post.image_assets], ownerId)
+        .filter(publicId => candidates.has(publicId))
+        .forEach(publicId => referenced.add(publicId));
+    }
+    if (!data || data.length < pageSize) break;
+  }
+
+  const removable = new Set([...candidates].filter(publicId => !referenced.has(publicId)));
+  if (removable.size === 0) return;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('seller_collections')
+      .select('id,image_urls')
+      .range(offset, offset + pageSize - 1);
+    if (error) throw normalizeError(error);
+    for (const collection of data || []) {
+      const imageUrls = Array.isArray(collection.image_urls)
+        ? collection.image_urls.filter((url: unknown): url is string => typeof url === 'string')
+        : [];
+      const remainingUrls = imageUrls.filter(url =>
+        !getListingMediaPublicIds(url, ownerId).some(publicId => removable.has(publicId)));
+      if (remainingUrls.length !== imageUrls.length) {
+        const { error: updateError } = await supabase
+          .from('seller_collections')
+          .update({ image_urls: remainingUrls })
+          .eq('id', collection.id);
+        if (updateError) throw normalizeError(updateError);
+      }
+    }
+    if (!data || data.length < pageSize) break;
+  }
+
+  for (const publicId of removable) await deleteCloudinaryImage(publicId);
 }
 
 export async function recordListingChange(listingId: string, actorId: string, action: string, changes: ProfileRecord = {}): Promise<void> {
@@ -1629,9 +1729,33 @@ export async function deleteUpload(publicId: string): Promise<void> {
 }
 
 export async function deleteUserUploads(userId: string): Promise<void> {
+  const supabase = requireClient();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('seller_collections')
+      .select('id,image_urls')
+      .range(offset, offset + pageSize - 1);
+    if (error) throw normalizeError(error);
+    for (const collection of data || []) {
+      const imageUrls = Array.isArray(collection.image_urls)
+        ? collection.image_urls.filter((url: unknown): url is string => typeof url === 'string')
+        : [];
+      const remainingUrls = imageUrls.filter(url => getListingMediaPublicIds(url, userId).length === 0);
+      if (remainingUrls.length !== imageUrls.length) {
+        const { error: updateError } = await supabase
+          .from('seller_collections')
+          .update({ image_urls: remainingUrls })
+          .eq('id', collection.id);
+        if (updateError) throw normalizeError(updateError);
+      }
+    }
+    if (!data || data.length < pageSize) break;
+  }
+
   await deleteCloudinaryUserMedia(userId);
-  const storage = requireClient().storage.from('uploads');
-  const pendingFolders = ['profiles', 'posts', 'atelier'].map(folder => `${folder}/${userId}`);
+  const storage = supabase.storage.from('uploads');
+  const pendingFolders = ['profiles', 'posts', 'atelier', 'stories'].map(folder => `${folder}/${userId}`);
 
   while (pendingFolders.length > 0) {
     const folder = pendingFolders.pop()!;

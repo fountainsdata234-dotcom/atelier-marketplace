@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Plus, X, ChevronLeft, ChevronRight, Trash2, Eye, Heart, Send, Play, Pause, BarChart3, Check } from 'lucide-react';
+import { Plus, X, ChevronLeft, ChevronRight, Trash2, Eye, Heart, Send, Play, Pause, BarChart3, Check, LockKeyhole } from 'lucide-react';
 import { TailorStory, User } from '../types';
 import { api, StoryUploadAsset } from '../services/api';
 import { getStoryUploadMimeType, getStoryUploadSizeError, getStoryUploadTypeError, MAX_STORY_IMAGE_UPLOAD_BYTES } from '../utils/mediaLimits';
@@ -262,7 +262,7 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
 
   return (
     <>
-      {(currentUser?.role === 'tailor' || currentUser?.role === 'admin' || groupedStories.length > 0) && (
+      {(currentUser?.role === 'tailor' || currentUser?.role === 'fabric_seller' || currentUser?.role === 'admin' || groupedStories.length > 0) && (
       <section aria-label="Tailor stories" className={`overflow-hidden rounded-2xl border px-3 pb-3 pt-2.5 sm:px-4 ${isDarkMode ? 'border-amber-400/15 bg-[#111214]' : 'border-amber-200 bg-white shadow-sm'}`}>
         <div className="mb-3 flex items-center justify-between gap-3 px-1">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -272,12 +272,17 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
               <p className={`text-[9px] ${isDarkMode ? 'text-neutral-400' : 'text-neutral-500'}`}>Discover looks from verified merchants</p>
             </div>
           </div>
-          {(currentUser?.role === 'tailor' || currentUser?.role === 'admin') && (
-            canAddStory ? (
-              <button type="button" onClick={() => storyFileInputRef.current?.click()} className="shrink-0 rounded-full bg-gradient-to-r from-amber-300 to-orange-500 px-3 py-1.5 text-[10px] font-extrabold text-neutral-950"><Plus className="mr-1 inline h-3 w-3" strokeWidth={3} />Post a story</button>
-            ) : (
-              <button type="button" onClick={onOpenPlans} className="shrink-0 rounded-full border border-amber-400/30 px-3 py-1.5 text-[10px] font-bold text-amber-500">Unlock stories</button>
-            )
+          {(currentUser?.role === 'tailor' || currentUser?.role === 'fabric_seller' || currentUser?.role === 'admin') && (
+            <button
+              type="button"
+              onClick={() => canAddStory ? storyFileInputRef.current?.click() : onOpenPlans()}
+              aria-label={canAddStory ? 'Post a story' : 'Post a story; promotion required'}
+              title={canAddStory ? 'Post a story' : 'A promotion plan is required to post a story'}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-[10px] font-extrabold ${canAddStory ? 'bg-gradient-to-r from-amber-300 to-orange-500 text-neutral-950' : 'border border-amber-400/40 text-amber-500'}`}
+            >
+              {canAddStory ? <Plus className="mr-1 inline h-3 w-3" strokeWidth={3} /> : <LockKeyhole className="mr-1 inline h-3 w-3" />}
+              Post a story
+            </button>
           )}
         </div>
         <input id="story-media-input" ref={storyFileInputRef} className="sr-only" aria-label="Add a story" type="file" accept="image/*,video/*,.heic,.heif,.mov,.mp4,.webm" disabled={uploading || publishing || cleaningUp} onChange={handleStoryFileChange} />
@@ -333,6 +338,7 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
             stories={activeStories}
             tailor={userById.get(activeTailorId)}
             owner={currentUser?.id === activeTailorId}
+            canDelete={currentUser?.id === activeTailorId || currentUser?.role === 'admin'}
             onDelete={async storyId => {
               await api.deleteStory(storyId);
               unavailableStoryIds.current.add(storyId);
@@ -368,7 +374,7 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
                     <div className="flex items-center justify-between gap-4">
                       <div>
                         <p className="text-sm font-bold text-white">{preparingMedia ? 'Preparing your photo' : 'Uploading your media'}</p>
-                        <p className="mt-1 text-xs text-neutral-400">{preparingMedia ? 'Compressing the photo to fit the 5 MB story limit.' : uploadProgress === 100 ? 'Finishing media processing...' : 'Keep this window open while your story is prepared.'}</p>
+                        <p className="mt-1 text-xs text-neutral-400">{preparingMedia ? 'Compressing the photo to fit the 3 MB story photo limit.' : uploadProgress === 100 ? 'Finishing media processing...' : 'Keep this window open while your story is prepared.'}</p>
                       </div>
                       {!preparingMedia && <span className="min-w-[3.5rem] text-right font-serif text-2xl font-bold tabular-nums text-amber-300">{uploadProgress}%</span>}
                     </div>
@@ -456,13 +462,14 @@ export function PromotedTailorRail({ users, isDarkMode, onSelectSeller }: {
   );
 }
 
-export function StoriesViewer({ stories, tailor, owner, onDelete, onAdd, onClose, onPrevious, onNext, onUnavailable, onViewCount, onLikeChange }: {
+export function StoriesViewer({ stories, tailor, owner, canDelete, onDelete, onAdd, onClose, onPrevious, onNext, onUnavailable, onViewCount, onLikeChange }: {
   stories: TailorStory[];
   tailor?: User;
   onClose: () => void;
   onPrevious: () => void;
   onNext: () => void;
   owner: boolean;
+  canDelete: boolean;
   onDelete: (storyId: string) => Promise<void>;
   onAdd: () => void;
   onUnavailable: (storyId: string) => void;
@@ -691,6 +698,11 @@ export function StoriesViewer({ stories, tailor, owner, onDelete, onAdd, onClose
             <p className="truncate text-sm font-bold text-white">{formatHandle(tailor?.handle) || `@${tailor?.shopName || tailor?.name || 'merchant'}`}</p>
             <p className="text-[11px] text-white/70">{elapsed(story.createdAt)}</p>
           </div>
+          {canDelete && !owner && (
+            <button type="button" onClick={() => void deleteCurrentStory()} disabled={deletingStory} aria-label="Delete story" className="pointer-events-auto rounded-full bg-red-500/20 p-2 text-red-200 backdrop-blur-md disabled:opacity-50">
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
           <button type="button" aria-label="Close story" onClick={onClose} className="pointer-events-auto rounded-full bg-black/45 p-2 text-white backdrop-blur-md"><X className="h-5 w-5" /></button>
         </div>
         {story.caption && <p className="absolute bottom-28 left-5 right-5 z-20 rounded-xl bg-black/55 px-3 py-2 text-center text-sm font-semibold text-white backdrop-blur">{story.caption}</p>}
