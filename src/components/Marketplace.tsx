@@ -239,7 +239,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   const reportedAnalyticsFailures = useRef(new Set<string>());
   const analyticsRetryAfter = useRef(0);
   const impressionRequestInFlight = useRef(false);
-  const [failedPostImageUrls, setFailedPostImageUrls] = useState<Record<string, string>>({});
+  const [failedPostImageUrls, setFailedPostImageUrls] = useState<Record<string, string[]>>({});
   const [failedAvatarUrls, setFailedAvatarUrls] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     if (!showAllCollections) return;
@@ -263,8 +263,11 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   const actionLocks = useRef(new Set<string>());
   const feedGeneration = useRef(0);
   const handlePostImageError = (post: ClothPost, failedSource?: string) => {
-    const source = failedSource || post.imageAssets?.[0]?.thumbnailUrl || post.imageAssets?.[0]?.url || post.imageUrl;
-    setFailedPostImageUrls(current => ({ ...current, [post.id]: source }));
+    const source = failedSource || post.imageAssets?.[0]?.url || post.imageUrl;
+    setFailedPostImageUrls(current => ({
+      ...current,
+      [post.id]: current[post.id]?.includes(source) ? current[post.id] : [...(current[post.id] || []), source],
+    }));
   };
   const refreshRecommendationSignals = () => {
     setRecommendationEvents(storageService.getRecommendationEvents(recommendationScope));
@@ -406,11 +409,11 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   rankFeedPageRef.current = rankFeedPage;
   const sourcePosts = feedPosts;
   const getPostImageSource = (post: ClothPost): string | undefined => {
-    const thumbnail = post.imageAssets?.[0]?.thumbnailUrl;
-    const original = post.imageAssets?.[0]?.url || post.imageUrl;
-    if (original && failedPostImageUrls[post.id] !== original) return original;
-    if (thumbnail && failedPostImageUrls[post.id] !== thumbnail) return thumbnail;
-    return undefined;
+    const candidates = [
+      ...(post.imageAssets || []).flatMap(asset => [asset.url, asset.thumbnailUrl || '']),
+      post.imageUrl,
+    ].filter((url, index, urls): url is string => Boolean(url) && urls.indexOf(url) === index);
+    return candidates.find(url => !failedPostImageUrls[post.id]?.includes(url));
   };
   const sellerPosts = useMemo(() => sourcePosts
     .filter(post => (post.status === undefined || (post.status === 'published' && (post.moderationStatus === undefined || post.moderationStatus === 'approved')))
@@ -1590,7 +1593,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       aria-label={`View ${post.title}`}
                       className="absolute inset-0 flex h-full w-full cursor-pointer items-center justify-center"
                     >
-                      {imageSource && <PostImage src={imageSource} alt={post.imageAlt || post.title || 'Atelier garment listing'} className="absolute inset-0 h-full w-full" imageClassName="transition-transform duration-500" fit="contain" loading="eager" onError={() => handlePostImageError(post, imageSource)} />}
+                      {imageSource && <PostImage src={imageSource} alt={post.imageAlt || post.title || 'Atelier garment listing'} className="absolute inset-0 h-full w-full" imageClassName="transition-transform duration-500" fit="contain" loading="eager" onError={event => handlePostImageError(post, event.currentTarget.currentSrc)} />}
                     </button>
                     <div className="pointer-events-none absolute left-4 top-4 flex flex-wrap gap-2 sm:left-6 sm:top-6">
                       {post.isPromoted && <span className="rounded-full bg-amber-400 px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.15em] text-neutral-950 shadow-sm">Promoted</span>}
@@ -1727,7 +1730,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
 
                     <div className="feed-card-image group/img relative w-full overflow-hidden bg-neutral-950">
                       {imageSource
-                        ? <PostImage src={imageSource} alt={post.imageAlt || post.title || 'Trending atelier piece'} className="aspect-[4/3] w-full" loading="lazy" decoding="async" onError={() => handlePostImageError(post, imageSource)} />
+                        ? <PostImage src={imageSource} alt={post.imageAlt || post.title || 'Trending atelier piece'} className="aspect-[4/3] w-full" loading="lazy" decoding="async" onError={event => handlePostImageError(post, event.currentTarget.currentSrc)} />
                         : <div role="img" aria-label={`Image unavailable for ${post.title}`} className="flex aspect-[4/3] flex-col items-center justify-center gap-2 bg-neutral-900/80 text-neutral-500"><Scissors aria-hidden="true" className="h-8 w-8 text-amber-500/70" /><span className="text-xs">Listing image unavailable</span></div>}
                       <span className="absolute left-2.5 top-2.5 rounded-md border border-orange-300/30 bg-neutral-950/90 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-orange-200">{activeTrendCategoryLabel}</span>
                       {post.isPromoted && <span className="absolute right-2.5 top-2.5 rounded-md bg-amber-400 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-neutral-950">Promoted</span>}
@@ -2061,7 +2064,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                         }`}
                       >
                         {imageSource
-                          ? <PostImage src={imageSource} alt={post.imageAlt || post.title} className="aspect-[4/5] w-full bg-[#f3f0e9]" loading="lazy" decoding="async" fit="contain" onError={() => handlePostImageError(post, imageSource)} />
+                          ? <PostImage src={imageSource} alt={post.imageAlt || post.title} className="aspect-[4/5] w-full bg-[#f3f0e9]" loading="lazy" decoding="async" fit="contain" onError={event => handlePostImageError(post, event.currentTarget.currentSrc)} />
                           : <div className="flex aspect-[4/5] items-center justify-center bg-neutral-900/80 text-xs text-neutral-500">Image unavailable</div>}
                         <span className="block p-3">
                           <strong className={`block truncate text-sm ${isDarkMode ? 'text-white' : 'text-neutral-900'}`}>{post.title}</strong>
@@ -2166,7 +2169,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       draggable={false}
                       onContextMenu={(event) => event.preventDefault()}
                       onClick={() => openListing(post)}
-                      onError={() => handlePostImageError(post, postImageSource)}
+                      onError={event => handlePostImageError(post, event.currentTarget.currentSrc)}
                     />
                   ) : (
                     <div
