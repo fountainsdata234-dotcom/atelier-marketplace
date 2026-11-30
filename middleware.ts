@@ -1,6 +1,17 @@
 ﻿import { next } from '@vercel/functions';
 
 const NONCE_FETCH_HEADER = 'x-csp-nonce-fetch';
+const SHARE_METADATA_API_ORIGIN = 'https://atelier-marketplace.onrender.com';
+
+interface PostShareMetadata {
+  title: string;
+  description: string;
+  imageUrl: string;
+  imageAlt: string;
+  imageType?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}
 
 const buildCsp = (nonce: string) =>
   [
@@ -24,6 +35,102 @@ const buildCsp = (nonce: string) =>
 
 const injectNonce = (html: string, nonce: string) =>
   html.replace(/<(script|style|link)(\s|>)/gi, (_, tag: string, tail: string) => `<${tag} nonce="${nonce}"${tail}`);
+
+const escapeHtml = (value: string) => value
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function replaceMetaContent(html: string, key: string, content: string): string {
+  const escapedKey = escapeRegExp(key);
+  const pattern = new RegExp(`<meta\\b(?=[^>]*\\b(?:property|name)=["']${escapedKey}["'])[^>]*>`, 'i');
+  return html.replace(pattern, tag => tag.replace(
+    /\bcontent=(["'])(.*?)\1/i,
+    (_match, quote: string) => `content=${quote}${escapeHtml(content)}${quote}`,
+  ));
+}
+
+function applyPostShareMetadata(html: string, metadata: PostShareMetadata, canonicalUrl: string): string {
+  let imageUrl: URL;
+  try {
+    imageUrl = new URL(metadata.imageUrl);
+  } catch {
+    return html;
+  }
+  if (imageUrl.protocol !== 'https:') return html;
+
+  const safeTitle = escapeHtml(metadata.title);
+  let updated = html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${safeTitle}</title>`);
+  updated = replaceMetaContent(updated, 'description', metadata.description);
+  updated = replaceMetaContent(updated, 'og:title', metadata.title);
+  updated = replaceMetaContent(updated, 'og:description', metadata.description);
+  updated = replaceMetaContent(updated, 'og:url', canonicalUrl);
+  updated = replaceMetaContent(updated, 'og:image', imageUrl.href);
+  updated = replaceMetaContent(updated, 'og:image:secure_url', imageUrl.href);
+  updated = replaceMetaContent(updated, 'og:image:alt', metadata.imageAlt);
+  updated = replaceMetaContent(updated, 'twitter:title', metadata.title);
+  updated = replaceMetaContent(updated, 'twitter:description', metadata.description);
+  updated = replaceMetaContent(updated, 'twitter:image', imageUrl.href);
+  updated = replaceMetaContent(updated, 'twitter:image:alt', metadata.imageAlt);
+  updated = updated.replace(
+    /<link\b(?=[^>]*\brel=["']canonical["'])[^>]*>/i,
+    tag => tag.replace(/\bhref=(["'])(.*?)\1/i, (_match, quote: string) => `href=${quote}${escapeHtml(canonicalUrl)}${quote}`),
+  );
+  return updated;
+}
+
+async function getPostShareMetadata(pathname: string): Promise<PostShareMetadata | null> {
+  const match = pathname.match(/^\/@[^/]+\/post\/([^/]+)$/i);
+  if (!match) return null;
+
+  let postId: string;
+  try {
+    postId = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+
+  try {
+    const metadataUrl = new URL(`/api/public/share/posts/${encodeURIComponent(postId)}`, SHARE_METADATA_API_ORIGIN);
+    const response = await fetch(metadataUrl, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) {
+      if (response.status >= 500) console.error('Post share metadata service returned an error.', response.status);
+      return null;
+    }
+
+    const data: unknown = await response.json();
+    if (!data || typeof data !== 'object') return null;
+
+    const record = data as Record<string, unknown>;
+    if (typeof record.title !== 'string'
+      || typeof record.description !== 'string'
+      || typeof record.imageUrl !== 'string'
+      || typeof record.imageAlt !== 'string') {
+      console.error('Post share metadata service returned an invalid response.');
+      return null;
+    }
+
+    return {
+      title: record.title,
+      description: record.description,
+      imageUrl: record.imageUrl,
+      imageAlt: record.imageAlt,
+      ...(typeof record.imageType === 'string' ? { imageType: record.imageType } : {}),
+      ...(typeof record.imageWidth === 'number' ? { imageWidth: record.imageWidth } : {}),
+      ...(typeof record.imageHeight === 'number' ? { imageHeight: record.imageHeight } : {}),
+    };
+  } catch (error) {
+    console.error('Unable to load post share metadata.', error);
+    return null;
+  }
+}
 
 export const config = {
   matcher: ['/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?!html$)[^/]+$).*)'],
@@ -78,7 +185,12 @@ export default async function middleware(request: Request) {
   }
 
   const html = await originResponse.text();
-  return new Response(injectNonce(html, nonce), {
+  const requestUrl = new URL(request.url);
+  const shareMetadata = await getPostShareMetadata(requestUrl.pathname);
+  const pageHtml = shareMetadata
+    ? applyPostShareMetadata(html, shareMetadata, `${requestUrl.origin}${requestUrl.pathname}`)
+    : html;
+  return new Response(injectNonce(pageHtml, nonce), {
     status: originResponse.status,
     statusText: originResponse.statusText,
     headers,
