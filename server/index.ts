@@ -10,7 +10,7 @@ import type { Transaction } from 'firebase-admin/firestore';
 import multer from 'multer';
 import sharp from 'sharp';
 import { GoogleGenAI } from '@google/genai';
-import { v2 as cloudinary } from 'cloudinary';
+import { cloudinary, cloudinaryConfigured, isOwnedCloudinaryImageUrl } from './cloudinaryMedia.js';
 import { listLocationCountries, listLocationCurrencies, listLocationRegions, resolveMapLocation, searchLocationCities } from './locationData.js';
 import { adminAuth, firebaseAdminEnabled, firestore } from './firebaseAdmin.js';
 import type { UserLocation, UserRole } from '../src/types.js';
@@ -128,14 +128,6 @@ import {
 const app = express();
 const port = Number(process.env.PORT || 8787);
 const gemini = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
-const cloudinaryConfigured = !!process.env.CLOUDINARY_CLOUD_NAME && !!process.env.CLOUDINARY_API_KEY && !!process.env.CLOUDINARY_API_SECRET;
-if (cloudinaryConfigured) {
-  cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-  });
-}
 app.disable('x-powered-by');
 if (!supabaseDataEnabled) {
   throw new Error('Supabase server credentials are required to start the Atelier API.');
@@ -1032,6 +1024,7 @@ function listingText(value: unknown, limit: number): string {
 
 function isOwnedListingAsset(value: unknown, userId: string): value is string {
   if (typeof value !== 'string') return false;
+  if (isOwnedCloudinaryImageUrl(value, userId)) return true;
   try {
     const url = new URL(value);
     const projectUrl = new URL(process.env.SUPABASE_URL!);
@@ -1709,6 +1702,10 @@ app.post(
       res.status(400).json({ error: 'Choose between 1 and 10 style reference images at a time.' });
       return;
     }
+    if (!cloudinaryConfigured) {
+      res.status(503).json({ error: 'Media uploads are temporarily unavailable. Please try again later.' });
+      return;
+    }
 
     const preparedImages: Buffer[] = [];
     try {
@@ -2221,6 +2218,10 @@ app.post('/api/upload', requireAuth, requireActiveAccount, requireAbuseLimit('im
       res.status(403).json({ error: 'Only an admin or active promoted tailor can upload a story.' });
       return;
     }
+  }
+  if (!cloudinaryConfigured) {
+    res.status(503).json({ error: 'Media uploads are temporarily unavailable. Please try again later.' });
+    return;
   }
 
   try {
