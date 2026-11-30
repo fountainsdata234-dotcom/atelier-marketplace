@@ -1,6 +1,8 @@
 ﻿import { next } from '@vercel/functions';
+import { applyPostShareMetadata, type PostShareMetadata } from './src/utils/socialMetadata';
 
 const NONCE_FETCH_HEADER = 'x-csp-nonce-fetch';
+const SHARE_METADATA_API_ORIGIN = 'https://atelier-marketplace.onrender.com';
 
 const buildCsp = (nonce: string) =>
   [
@@ -24,6 +26,52 @@ const buildCsp = (nonce: string) =>
 
 const injectNonce = (html: string, nonce: string) =>
   html.replace(/<(script|style|link)(\s|>)/gi, (_, tag: string, tail: string) => `<${tag} nonce="${nonce}"${tail}`);
+
+async function getPostShareMetadata(pathname: string): Promise<PostShareMetadata | null> {
+  const match = pathname.match(/^\/@[^/]+\/post\/([^/]+)$/i);
+  if (!match) return null;
+
+  let postId: string;
+  try {
+    postId = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+
+  try {
+    const metadataUrl = new URL(`/api/public/share/posts/${encodeURIComponent(postId)}`, SHARE_METADATA_API_ORIGIN);
+    const response = await fetch(metadataUrl, { headers: { Accept: 'application/json' } });
+    if (!response.ok) {
+      if (response.status >= 500) console.error('Post share metadata service returned an error.', response.status);
+      return null;
+    }
+
+    const data: unknown = await response.json();
+    if (!data || typeof data !== 'object') return null;
+
+    const record = data as Record<string, unknown>;
+    if (typeof record.title !== 'string'
+      || typeof record.description !== 'string'
+      || typeof record.imageUrl !== 'string'
+      || typeof record.imageAlt !== 'string') {
+      console.error('Post share metadata service returned an invalid response.');
+      return null;
+    }
+
+    return {
+      title: record.title,
+      description: record.description,
+      imageUrl: record.imageUrl,
+      imageAlt: record.imageAlt,
+      ...(typeof record.imageType === 'string' ? { imageType: record.imageType } : {}),
+      ...(typeof record.imageWidth === 'number' ? { imageWidth: record.imageWidth } : {}),
+      ...(typeof record.imageHeight === 'number' ? { imageHeight: record.imageHeight } : {}),
+    };
+  } catch (error) {
+    console.error('Unable to load post share metadata.', error);
+    return null;
+  }
+}
 
 export const config = {
   matcher: ['/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?!html$)[^/]+$).*)'],
@@ -78,7 +126,13 @@ export default async function middleware(request: Request) {
   }
 
   const html = await originResponse.text();
-  return new Response(injectNonce(html, nonce), {
+  const requestUrl = new URL(request.url);
+  const shareMetadata = await getPostShareMetadata(requestUrl.pathname);
+  const canonicalUrl = `${requestUrl.origin}${requestUrl.pathname}`;
+  const pageHtml = shareMetadata
+    ? applyPostShareMetadata(html, shareMetadata, canonicalUrl)
+    : html;
+  return new Response(injectNonce(pageHtml, nonce), {
     status: originResponse.status,
     statusText: originResponse.statusText,
     headers,
