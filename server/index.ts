@@ -2269,8 +2269,13 @@ app.post('/api/upload', requireAuth, requireActiveAccount, requireAbuseLimit('im
       return;
     }
     if (safeFolder === 'stories' && cloudinaryConfigured) {
-      const uploaded = await uploadCompressedStoryToCloudinary(req.file.buffer, req.authUser!.uid, 'image');
-      res.status(201).json({ url: uploaded.url, thumbnailUrl: uploaded.url, publicId: uploaded.publicId, mediaType: 'image', mimeType: req.file.mimetype });
+      const storyImageBuffer = await sharp(req.file.buffer, { limitInputPixels: 40_000_000 })
+        .rotate()
+        .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 86, progressive: true, mozjpeg: true })
+        .toBuffer();
+      const uploaded = await uploadCompressedStoryToCloudinary(storyImageBuffer, req.authUser!.uid, 'image');
+      res.status(201).json({ url: uploaded.url, thumbnailUrl: uploaded.url, publicId: uploaded.publicId, mediaType: 'image', mimeType: 'image/jpeg' });
       return;
     }
     const imagePipeline = () => sharp(req.file!.buffer, { limitInputPixels: 40_000_000 }).rotate();
