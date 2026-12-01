@@ -15,7 +15,7 @@ interface PostImageProps {
   draggable?: boolean;
   onClick?: React.MouseEventHandler<HTMLImageElement>;
   onContextMenu?: React.MouseEventHandler<HTMLImageElement>;
-  fit?: 'contain' | 'cover';
+  fit?: 'contain' | 'cover' | 'natural';
 }
 
 export const PostImage: React.FC<PostImageProps> = ({
@@ -88,7 +88,7 @@ const PostImageContent: React.FC<PostImageProps> = ({
         <img
           src={displaySource}
           alt={alt}
-          className={`relative z-10 block h-full w-full ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${imageClassName}`}
+          className={`relative z-10 block w-full ${fit === 'natural' ? 'h-auto' : `h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`} ${imageClassName}`}
           loading={loading}
           decoding={decoding}
           fetchPriority={fetchPriority}
@@ -103,7 +103,7 @@ const PostImageContent: React.FC<PostImageProps> = ({
           onContextMenu={onContextMenu}
         />
       ) : (
-        <div role="img" aria-label={`Image unavailable: ${alt}`} className={`grid h-full w-full place-items-center bg-neutral-900/80 text-xs text-neutral-500 ${imageClassName}`}>
+        <div role="img" aria-label={`Image unavailable: ${alt}`} className={`grid ${fit === 'natural' ? 'aspect-[4/5] min-h-48' : 'h-full'} w-full place-items-center bg-neutral-900/80 text-xs text-neutral-500 ${imageClassName}`}>
           Image unavailable
         </div>
       )}
