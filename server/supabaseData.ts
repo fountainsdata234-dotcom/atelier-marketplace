@@ -6,6 +6,7 @@ import {
   parseCloudinaryImagePublicId,
   uploadCloudinaryImage,
 } from './cloudinaryMedia.js';
+import { replaceSellerNameInTitle } from '../src/utils/profile.js';
 
 export type ProfileRecord = Record<string, unknown>;
 export type PostRecord = Record<string, unknown>;
@@ -272,6 +273,45 @@ export async function getProfile(uid: string): Promise<ProfileRecord | null> {
   const { data, error } = await requireClient().from('profiles').select('*').eq('id', uid).maybeSingle();
   if (error) throw normalizeError(error);
   return data;
+}
+
+export async function createAdminActivityLog(values: ProfileRecord): Promise<void> {
+  const { error } = await requireClient().from('admin_activity_log').insert(values);
+  if (error) throw normalizeError(error);
+}
+
+export async function getAdminActivityLogPage(options: {
+  limit: number;
+  cursor?: string;
+  eventType?: string;
+}): Promise<{ items: ProfileRecord[]; nextCursor: string | null; hasMore: boolean }> {
+  const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  let query = requireClient().from('admin_activity_log')
+    .select('*')
+    .gte('occurred_at', cutoff)
+    .order('id', { ascending: false })
+    .limit(options.limit + 1);
+  if (options.cursor) query = query.lt('id', options.cursor);
+  if (options.eventType) query = query.eq('event_type', options.eventType);
+  const { data, error } = await query;
+  if (error) throw normalizeError(error);
+  const rows = data || [];
+  const items = rows.slice(0, options.limit);
+  return {
+    items,
+    nextCursor: rows.length > options.limit && items.length ? String(items[items.length - 1].id) : null,
+    hasMore: rows.length > options.limit,
+  };
+}
+
+export async function pruneAdminActivityLog(): Promise<number> {
+  const { data, error } = await requireClient().rpc('prune_admin_activity_log');
+  if (error) throw normalizeError(error);
+  const deletedCount = Number(data);
+  if (!Number.isInteger(deletedCount) || deletedCount < 0) {
+    throw new Error('Supabase returned an invalid audit-log cleanup count.');
+  }
+  return deletedCount;
 }
 
 export async function getProfileByEmail(email: string): Promise<ProfileRecord | null> {
@@ -1097,6 +1137,39 @@ export async function createPostWithUser(values: ProfileRecord, userId: string):
   const { data, error } = await requireClient().from('posts').insert({ ...values, author_id: userId }).select('*').single();
   if (error) throw normalizeError(error);
   return data;
+}
+
+export async function renameSellerListingTitles(
+  sellerId: string,
+  replacements: Array<{ previousName: string; nextName: string }>,
+): Promise<Array<{ id: string; previousTitle: string; title: string }>> {
+  const changes: Array<{ id: string; previousTitle: string; title: string }> = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await requireClient().from('posts')
+      .select('id,title')
+      .eq('author_id', sellerId)
+      .is('deleted_at', null)
+      .range(offset, offset + pageSize - 1);
+    if (error) throw normalizeError(error);
+    for (const post of data || []) {
+      const previousTitle = String(post.title || '');
+      const title = replacements.reduce(
+        (current, replacement) => replaceSellerNameInTitle(current, replacement.previousName, replacement.nextName),
+        previousTitle,
+      );
+      if (title === previousTitle) continue;
+      const { error: updateError } = await requireClient().from('posts')
+        .update({ title })
+        .eq('id', post.id)
+        .eq('author_id', sellerId)
+        .is('deleted_at', null);
+      if (updateError) throw normalizeError(updateError);
+      changes.push({ id: String(post.id), previousTitle, title });
+    }
+    if (!data || data.length < pageSize) break;
+  }
+  return changes;
 }
 
 export async function updateListing(listingId: string, values: ProfileRecord): Promise<PostRecord> {

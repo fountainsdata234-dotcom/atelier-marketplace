@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Ban, MapPin, Phone, Search, Share2, Users, CheckCircle2, Grid3X3, Layers } from 'lucide-react';
 import { ClothPost, SellerCollection, User } from '../types';
 import { getProfileInitials, getRoleLabel } from '../utils/profile';
 import { api } from '../services/api';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
+import { buildWhatsAppUrl } from '../utils/whatsapp';
 import { PostImage } from './PostImage';
 import { MarketplaceReviews } from './MarketplaceReviews';
 
@@ -23,6 +24,14 @@ interface SellerProfilePageProps {
 }
 
 export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, posts, featuredPostId, currentUser, onOpenAuth, isDarkMode, onBack, onShare, onToggleFollow, onSelectPost }) => {
+  const profileVisitLoggedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (profileVisitLoggedRef.current === seller.id) return;
+    profileVisitLoggedRef.current = seller.id;
+    void api.recordSellerProfileVisit(seller.id).catch(error => {
+      console.error('Seller profile visit could not be recorded.', error);
+    });
+  }, [seller.id]);
   const allSellerPosts = useMemo(() => posts.filter(post =>
     post.authorId === seller.id
     && !post.deletedAt
@@ -87,6 +96,10 @@ export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, po
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   }), [allSellerPosts, searchQuery, selectedTag, sortBy]);
   const surface = isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm';
+  const sellerWhatsAppUrl = buildWhatsAppUrl(
+    seller.whatsappNumber || seller.phone,
+    `Hello ${seller.shopName || seller.name}, I found your profile on FABSATTIRE and would like to discuss your services.`,
+  );
   const openSellerListings = () => document.getElementById('seller-collection-listings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const openCollection = () => {
     if (publicCollections.length > 0) {
@@ -175,7 +188,7 @@ export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, po
           </div>
           {seller.bio && <p className="relative mt-6 max-w-2xl text-sm leading-relaxed text-neutral-200">{seller.bio}</p>}
           {blockError && <p role="status" className="relative mt-3 text-xs text-red-300">{blockError}</p>}
-          <div className="relative mt-6 flex flex-wrap gap-3 text-xs text-neutral-200"><span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-amber-300" />{[seller.location.businessAddress, seller.location.city, seller.location.state, seller.location.country].filter(Boolean).join(', ')}</span><span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-amber-300" />{Array.isArray(seller.followers) ? seller.followers.length : 0} followers</span>{seller.whatsappNumber && <a href={`https://wa.me/${seller.whatsappNumber.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-emerald-300"><Phone className="h-3.5 w-3.5" /> WhatsApp</a>}</div>
+          <div className="relative mt-6 flex flex-wrap gap-3 text-xs text-neutral-200"><span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-amber-300" />{[seller.location.businessAddress, seller.location.city, seller.location.state, seller.location.country].filter(Boolean).join(', ')}</span><span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-amber-300" />{Array.isArray(seller.followers) ? seller.followers.length : 0} followers</span>{sellerWhatsAppUrl && <a href={sellerWhatsAppUrl} onClick={() => { void api.recordWhatsAppContact(seller.id, 'seller_profile').catch(error => console.error('Merchant WhatsApp contact could not be recorded.', error)); }} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-emerald-300"><Phone className="h-3.5 w-3.5" /> WhatsApp</a>}</div>
           <div className="relative mt-7 grid max-w-xl grid-cols-2 gap-2 border-t border-white/10 pt-5 text-center"><div><strong className="block text-lg text-white">{sellerPosts.length}</strong><span className="text-[9px] uppercase tracking-[0.16em] text-neutral-400">Pieces</span></div><div><strong className="block text-lg text-white">{seller.followers?.length || 0}</strong><span className="text-[9px] uppercase tracking-[0.16em] text-neutral-400">Followers</span></div></div>
           <div className="relative mt-5 grid gap-3 rounded-2xl border border-white/10 bg-black/20 p-4 text-xs sm:grid-cols-2">
             <div>

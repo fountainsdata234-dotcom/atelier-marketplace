@@ -332,6 +332,32 @@ export interface MarketplaceReviewQueueItem {
   status?: string;
 }
 
+export interface AdminActivityLogEntry {
+  id: string;
+  occurredAt: string;
+  eventType: string;
+  summary: string;
+  actorId?: string | null;
+  actorName: string;
+  actorRole?: string;
+  actorPhone?: string;
+  targetUserId?: string | null;
+  targetName?: string;
+  targetRole?: string;
+  targetPhone?: string;
+  listingId?: string | null;
+  listingTitle?: string;
+  listingHandle?: string;
+  reviewId?: string | null;
+  metadata?: Record<string, string | number | boolean | null>;
+}
+
+export interface AdminActivityLogPage {
+  items: AdminActivityLogEntry[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface ListingReport {
   id: string;
   listingId: string;

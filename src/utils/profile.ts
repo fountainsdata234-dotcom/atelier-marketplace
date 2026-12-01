@@ -1,4 +1,4 @@
-import { UserRole } from '../types';
+import type { UserRole } from '../types.js';
 
 export function getProfileInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -36,6 +36,15 @@ export function validatePublicIdentity(name: string, handle = '', shopName = '')
 export function getPublicUserName(user: { role?: UserRole; name?: string; shopName?: string }): string {
   if (user.role === 'admin') return 'ADMIN';
   return user.name?.trim() || user.shopName?.trim() || 'Atelier Member';
+}
+
+export function replaceSellerNameInTitle(title: string, previousName: string, nextName: string): string {
+  const previous = previousName.trim();
+  const next = nextName.trim();
+  if (!previous || !next || previous.toLocaleLowerCase() === next.toLocaleLowerCase()) return title;
+  const escaped = previous.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const matcher = new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'giu');
+  return title.replace(matcher, (_match, prefix: string) => `${prefix}${next}`);
 }
 
 export function getHandleSlug(handle: string): string {

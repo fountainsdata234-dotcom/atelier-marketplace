@@ -1,4 +1,4 @@
-import { AdminPromoPlan, AppNotification, BroadcastMessage, ClothPost, DirectMessage, FabricRequest, SellerCollection, User, UserLocation, DiscoveryEvent, DiscoveryEventType, ListingImageAsset, ListingReport, LocationCity, LocationCountry, LocationCurrency, LocationRegion, MarketplaceAbuseFlag, MarketplaceFeedPage, MarketplaceFeedQuery, MarketplaceTrendingPage, MarketplaceTrendingQuery, MarketplaceTrendEventType, MarketplaceReviewType, MarketplaceReviewModerationStatus, MarketplaceReviewsPage, MarketplaceReview, MarketplaceReviewQueueItem, RecommendationPreferences, NearbySellerMatch, ReverseGeocodedBusinessLocation, BusinessLocationSearchResult, TailorStory, MarketplaceStyleReference, MarketplaceStyleReferencePage } from '../types';
+import { AdminActivityLogPage, AdminPromoPlan, AppNotification, BroadcastMessage, ClothPost, DirectMessage, FabricRequest, SellerCollection, User, UserLocation, DiscoveryEvent, DiscoveryEventType, ListingImageAsset, ListingReport, LocationCity, LocationCountry, LocationCurrency, LocationRegion, MarketplaceAbuseFlag, MarketplaceFeedPage, MarketplaceFeedQuery, MarketplaceTrendingPage, MarketplaceTrendingQuery, MarketplaceTrendEventType, MarketplaceReviewType, MarketplaceReviewModerationStatus, MarketplaceReviewsPage, MarketplaceReview, MarketplaceReviewQueueItem, RecommendationPreferences, NearbySellerMatch, ReverseGeocodedBusinessLocation, BusinessLocationSearchResult, TailorStory, MarketplaceStyleReference, MarketplaceStyleReferencePage } from '../types';
 
 import { getAuthToken, isSupabaseAuthReady } from './auth';
 import { uploadFormDataWithProgress } from './mediaUpload';
@@ -283,6 +283,11 @@ export const api = {
     return performRequest<User[]>('/api/users', { cache: 'no-store' }, null, false);
   },
   getAdminUsers: () => request<User[]>('/api/admin/users'),
+  getAdminActivityLog: (limit = 50, cursor?: string) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    return request<AdminActivityLogPage>(`/api/admin/activity-log?${params.toString()}`, { cache: 'no-store' });
+  },
   refreshAdminUsers: () => request<User[]>('/api/admin/users', { cache: 'no-store' }),
   getProviderTelemetry: () => request<{
     ok: boolean;
@@ -521,6 +526,20 @@ export const api = {
       keepalive: eventType === 'IMPRESSION',
     });
   },
+  recordSellerProfileVisit: (sellerId: string) => request<{ recorded: boolean }>('/api/marketplace/profile-visit', {
+    method: 'POST',
+    body: JSON.stringify({ sellerId }),
+    keepalive: true,
+  }),
+  recordWhatsAppContact: (
+    sellerId: string,
+    source: 'listing' | 'seller_profile' | 'style_reference' | 'story_reply' | 'direct_message',
+    listingId?: string,
+  ) => request<{ recorded: boolean }>('/api/marketplace/whatsapp-contact', {
+    method: 'POST',
+    body: JSON.stringify({ sellerId, source, listingId }),
+    keepalive: true,
+  }),
   recordMarketplaceSearchEvent: (
     searchText: string,
     eventType: 'impression' | 'click' | 'save' | 'enquiry',
