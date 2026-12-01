@@ -1256,19 +1256,22 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
 
   // Direct WhatsApp Inquiry link
   const openWhatsApp = (post: ClothPost) => {
-                                                                                                                    
     const url = getWhatsAppUrl(post);
     if (!url) return;
     recordTrendEvent(post.id, 'ENQUIRY', post.authorId);
     recordSearchEvent('enquiry', post.id);
+    void api.recordWhatsAppContact(post.authorId, 'listing', post.id).catch(error => {
+      console.error('Listing WhatsApp contact could not be recorded.', error);
+    });
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const getWhatsAppUrl = (post: ClothPost) => {
     const seller = userById.get(post.authorId);
+    const sellerName = seller?.shopName || seller?.name || post.authorName || 'the merchant';
     return buildWhatsAppUrl(
       post.authorWhatsapp || seller?.whatsappNumber || seller?.phone,
-      `Hello ${post.authorName}! I saw "${post.title}" on FABSATTIRE and would like to discuss it.\n\nView this listing: ${buildPostShareUrl(window.location.origin, post.authorHandle, post.id)}`,
+      `Hello ${sellerName}, I saw "${post.title}" on FABSATTIRE and would like to discuss it.\n\nView this listing: ${buildPostShareUrl(window.location.origin, post.authorHandle, post.id)}`,
     );
   };
 

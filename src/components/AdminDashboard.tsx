@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Shield, Users, UserPlus, UserX, Ban, CheckCircle2, MessageSquare, Send, Edit3, Save, Phone, Clock, DollarSign, Bot, Scissors, Trash2, Search, X, Flag, Activity, Database, Cloud, Gauge, Camera, LoaderCircle } from 'lucide-react';
-import { User, ClothPost, AdminPromoPlan, BroadcastMessage, ListingReport, MarketplaceAbuseFlag, MarketplaceStyleReferencePage } from '../types';
+import { User, ClothPost, AdminActivityLogPage, AdminPromoPlan, BroadcastMessage, ListingReport, MarketplaceAbuseFlag, MarketplaceStyleReferencePage } from '../types';
 import { storageService } from '../services/storage';
 import { api } from '../services/api';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
+import { buildPostShareUrl } from '../utils/profile';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../utils/mediaLimits';
 
@@ -22,6 +23,11 @@ const normalizeAiMessages = (value: unknown): Array<{ role: 'admin' | 'assistant
     .filter(message => message.text.length > 0)
     .slice(-50);
 };
+
+const isMerchantActivityRole = (role?: string) => role === 'tailor' || role === 'fabric_seller';
+const activityContactUrl = (phone?: string, name?: string) => phone
+  ? buildWhatsAppUrl(phone, `Hello ${name || 'there'}, I am following up from FABSATTIRE.`)
+  : null;
 
 const LuminaTypingText: React.FC<{ text?: string }> = ({ text = '' }) => {
   const [visibleText, setVisibleText] = useState('');
@@ -51,7 +57,7 @@ interface AdminDashboardProps {
   onNavigate: (view: string) => void;
   onCloseLumina: () => void;
   isLuminaPage?: boolean;
-  initialTab?: 'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'promo_plans' | 'broadcast' | 'admins' | 'ai';
+  initialTab?: 'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'activity' | 'promo_plans' | 'broadcast' | 'admins' | 'ai';
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -95,7 +101,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [planSaveStatus, setPlanSaveStatus] = useState<string | null>(null);
 
   // Admin workspace tab state.
-  const [activeTab, setActiveTab] = useState<'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'promo_plans' | 'broadcast' | 'admins' | 'ai'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'activity' | 'promo_plans' | 'broadcast' | 'admins' | 'ai'>(initialTab);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
   const [aiActionId, setAiActionId] = useState<string | null>(null);
@@ -123,6 +129,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [adminStyleReferenceFiles, setAdminStyleReferenceFiles] = useState<File[]>([]);
   const [adminStyleReferenceStatus, setAdminStyleReferenceStatus] = useState<string | null>(null);
   const [adminStyleReferenceDeletingId, setAdminStyleReferenceDeletingId] = useState<string | null>(null);
+  const [activityPage, setActivityPage] = useState<AdminActivityLogPage | null>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityLoadingMore, setActivityLoadingMore] = useState(false);
+  const [activityError, setActivityError] = useState<string | null>(null);
 
   const closeLumina = () => {
     if (isClosingLumina) return;
@@ -173,6 +183,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       .finally(() => { if (active) setAdminStyleReferencesLoading(false); });
     return () => { active = false; };
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'activity') return;
+    let active = true;
+    setActivityLoading(true);
+    setActivityError(null);
+    void api.getAdminActivityLog()
+      .then(page => { if (active) setActivityPage(page); })
+      .catch(error => {
+        if (active) setActivityError(safeCustomerErrorMessage(error, 'The activity log could not be loaded.'));
+      })
+      .finally(() => { if (active) setActivityLoading(false); });
+    return () => { active = false; };
+  }, [activeTab]);
+
+  const loadMoreActivity = async () => {
+    if (!activityPage?.nextCursor || activityLoadingMore) return;
+    setActivityLoadingMore(true);
+    setActivityError(null);
+    try {
+      const nextPage = await api.getAdminActivityLog(50, activityPage.nextCursor);
+      setActivityPage(current => current
+        ? { ...nextPage, items: [...current.items, ...nextPage.items] }
+        : nextPage);
+    } catch (error) {
+      setActivityError(safeCustomerErrorMessage(error, 'More activity could not be loaded.'));
+    } finally {
+      setActivityLoadingMore(false);
+    }
+  };
 
   const handleStyleReferenceFilesChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files || []);
@@ -937,6 +977,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <button
             type="button"
+            onClick={() => setActiveTab('activity')}
+            className={`px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
+              activeTab === 'activity'
+                ? 'bg-amber-500 text-neutral-950 font-semibold shadow'
+                : 'bg-neutral-800/40 text-neutral-400 hover:text-white'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5"><Activity className="h-3.5 w-3.5" /> Activity log</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('style_references')}
             className={`px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
               activeTab === 'style_references'
@@ -1103,6 +1155,78 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {aiActionId && aiReply && <div className="mx-5 mb-5 rounded-2xl border border-red-500/25 bg-red-500/5 p-4 text-sm text-neutral-200 sm:mx-8">{aiReply}<button type="button" onClick={() => void confirmAdminAi()} disabled={aiBusy} className="mt-3 block rounded-lg bg-red-500 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{aiBusy ? 'Executing…' : 'Confirm and execute'}</button></div>}
           </section>
         )}
+      {activeTab === 'activity' && (
+        <section className={`mt-4 rounded-3xl border p-4 sm:p-6 ${isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm'}`}>
+          <header className="mb-5 flex flex-col gap-3 border-b border-neutral-800/60 pb-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-serif font-bold"><Activity className="h-5 w-5 text-amber-400" /> Site activity</h2>
+              <p className="mt-1 text-xs text-neutral-500">Recorded site and admin actions, including post links and WhatsApp contact controls. Logs are retained for 90 days.</p>
+            </div>
+            <span className="text-xs text-neutral-500">{activityPage?.items.length || 0} recent events loaded</span>
+          </header>
+          {activityError && <p role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{activityError}</p>}
+          {activityLoading && <div className="py-12 text-center text-sm text-neutral-500"><LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" />Loading site activity…</div>}
+          {!activityLoading && activityPage?.items.length === 0 && <p className="py-12 text-center text-sm text-neutral-500">No activity has been recorded in the last 90 days.</p>}
+          {!activityLoading && (activityPage?.items.length || 0) > 0 && (
+            <div className="space-y-3">
+              {activityPage!.items.map(entry => {
+                const actorContact = entry.actorRole !== 'admin'
+                  ? activityContactUrl(entry.actorPhone, entry.actorName)
+                  : null;
+                const targetContact = entry.targetUserId !== entry.actorId
+                  ? activityContactUrl(entry.targetPhone, entry.targetName)
+                  : null;
+                const timestamp = new Date(entry.occurredAt);
+                const timestampText = Number.isNaN(timestamp.getTime()) ? 'Time unavailable' : timestamp.toLocaleString();
+                const listingUrl = entry.listingId && entry.listingHandle
+                  ? buildPostShareUrl(window.location.origin, entry.listingHandle, entry.listingId)
+                  : null;
+                return (
+                  <article key={entry.id} className={`min-w-0 rounded-2xl border p-4 ${isDarkMode ? 'border-neutral-800 bg-neutral-950/60' : 'border-neutral-200 bg-neutral-50'}`}>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-400">{entry.eventType.replace(/_/g, ' ')}</span>
+                          <time dateTime={entry.occurredAt} className="inline-flex items-center gap-1 text-[11px] text-neutral-500"><Clock className="h-3 w-3" />{timestampText}</time>
+                        </div>
+                        <p className="mt-2 break-words text-sm font-medium">{entry.summary}</p>
+                        <p className="mt-1 break-words text-xs text-neutral-500">
+                          <span className="font-semibold text-neutral-300">{entry.actorName || 'Visitor'}</span>
+                          {entry.actorRole ? ` · ${entry.actorRole.replace(/_/g, ' ')}` : ''}
+                          {entry.targetName ? <> <span aria-hidden="true">→</span> <span className="font-semibold text-neutral-300">{entry.targetName}</span>{entry.targetRole ? ` · ${entry.targetRole.replace(/_/g, ' ')}` : ''}</> : null}
+                        </p>
+                        {entry.listingTitle && (
+                          <p className="mt-2 break-words text-xs text-neutral-400">
+                            Listing: {entry.listingTitle}
+                            {listingUrl && <> · <a href={listingUrl} target="_blank" rel="noreferrer" className="font-semibold text-amber-400 underline underline-offset-2">Open post</a></>}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+                        {actorContact && (
+                          <a href={actorContact} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 py-2 text-[11px] font-semibold text-emerald-400 transition hover:bg-emerald-500/10">
+                            <Phone className="h-3.5 w-3.5" />{isMerchantActivityRole(entry.actorRole) ? 'Contact merchant' : 'Contact client'}
+                          </a>
+                        )}
+                        {targetContact && (
+                          <a href={targetContact} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 py-2 text-[11px] font-semibold text-emerald-400 transition hover:bg-emerald-500/10">
+                            <Phone className="h-3.5 w-3.5" />{isMerchantActivityRole(entry.targetRole) ? 'Contact merchant' : 'Contact client'}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+          {activityPage?.hasMore && (
+            <button type="button" onClick={() => void loadMoreActivity()} disabled={activityLoadingMore} className="mt-5 min-h-10 w-full rounded-xl border border-amber-500/30 px-4 py-2 text-sm font-semibold text-amber-400 transition hover:bg-amber-500/10 disabled:opacity-50">
+              {activityLoadingMore ? 'Loading…' : 'Load older activity'}
+            </button>
+          )}
+        </section>
+      )}
       {/* TAB 1: Tailors & Fabric Sellers Management */}
       {activeTab === 'sellers' && (
         <section className={`p-6 rounded-3xl border transition-colors ${

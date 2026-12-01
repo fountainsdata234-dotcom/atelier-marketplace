@@ -615,6 +615,11 @@ export function StoriesViewer({ stories, tailor, owner, canDelete, onDelete, onA
       setReplyStatus('This merchant has not added a WhatsApp number yet.');
       return;
     }
+    if (tailor?.id) {
+      void api.recordWhatsAppContact(tailor.id, 'story_reply').catch(error => {
+        console.error('Story WhatsApp contact could not be recorded.', error);
+      });
+    }
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
     setReply('');
     setReplyComposerActive(false);
