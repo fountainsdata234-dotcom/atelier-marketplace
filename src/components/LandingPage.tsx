@@ -21,7 +21,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Wear something',
     highlight: 'made for you.',
     description: 'Meet skilled tailors who turn your ideas, your measurements, and your favourite fabric into a fit that feels unmistakably yours.',
-    image: 'https://sanimgcdn.com/u/1bbfd25c075c475ab1334991284af7c22.jpg',
+    image: 'https://sanimgcdn.com/u/1bbfd25c075475ab1334991284af7c22.jpg',
     imagePosition: 'center 52%',
     note: 'A better fit begins with a conversation',
   },
