@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Compass, FileText, Heart, LockKeyhole, Mail, MessageSquare, Scissors, Send, Sparkles, Target, Users } from 'lucide-react';
 import { api } from '../services/api';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
+import { buildWhatsAppUrl, FABSATTIRE_WHATSAPP_NUMBER } from '../utils/whatsapp';
 
 interface LegalPageProps {
   page: 'about' | 'privacy' | 'terms' | 'contact';
@@ -52,6 +53,10 @@ export const LegalPage: React.FC<LegalPageProps> = ({ page, isDarkMode, onBack }
     contactForm.subject.trim() ? `Topic: ${contactForm.subject.trim()}.` : '',
     contactForm.message.trim(),
   ].filter(Boolean).join('\n\n');
+  const whatsappUrl = buildWhatsAppUrl(
+    FABSATTIRE_WHATSAPP_NUMBER,
+    whatsappText || 'Hello FABSATTIRE, I need help with the marketplace.',
+  );
 
   if (page === 'about') {
     return (
@@ -253,7 +258,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ page, isDarkMode, onBack }
               <h2 className="mt-4 font-serif text-xl font-bold">Prefer a quick chat?</h2>
               <p className={`mt-2 text-sm leading-6 ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>Continue on WhatsApp. Your name, email, topic, and message will be ready to send.</p>
               <a
-                href={`https://wa.me/2348029772375?text=${encodeURIComponent(whatsappText || 'Hello FABSATTIRE, I need help with the marketplace.')}`}
+                href={whatsappUrl || undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Continue this message on WhatsApp"

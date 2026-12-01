@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ChevronRight, LoaderCircle, Send, X } from 'lucide-react';
 import { MarketplaceStyleReference, User } from '../types';
+import { api } from '../services/api';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
 interface StyleReferenceGalleryProps {
@@ -107,6 +108,9 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
       return;
     }
 
+    void api.recordWhatsAppContact(selectedMerchant.id, 'style_reference').catch(error => {
+      console.error('Style-reference WhatsApp contact could not be recorded.', error);
+    });
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
     setStatus('WhatsApp opened with your message and the reference image link. Review and send it there.');
     setFallbackUrl(whatsappUrl);

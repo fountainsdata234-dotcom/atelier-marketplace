@@ -1,4 +1,4 @@
-import { UserRole } from '../types';
+import type { UserRole } from '../types.js';
 
 export function getProfileInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -14,15 +14,15 @@ export function getRoleLabel(role: UserRole): string {
   return 'Buyer';
 }
 
-const RESERVED_IDENTITY_PATTERN = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator)([\s_.-]|$)/i;
+const RESERVED_IDENTITY_PATTERN = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator|oba)([\s_.-]|$)/i;
 
 export function validatePublicIdentity(name: string, handle = '', shopName = ''): string | null {
   const values = [name, handle, shopName];
   if (values.some(value => RESERVED_IDENTITY_PATTERN.test(value))) {
-    return 'Admin, owner, boss, and administrator names or handles are reserved for the site owner.';
+    return 'Admin, OBA, owner, boss, and administrator names or handles are reserved for the site owner.';
   }
   const normalizedHandle = handle.trim().replace(/^@/, '').toLowerCase();
-  if (['admin', 'administrator', 'owner', 'siteowner', 'boss', 'superadmin'].includes(normalizedHandle.replace(/[\s_.-]/g, ''))) {
+  if (['admin', 'administrator', 'owner', 'siteowner', 'boss', 'superadmin', 'oba'].includes(normalizedHandle.replace(/[\s_.-]/g, ''))) {
     return 'This handle is reserved for the site owner.';
   }
   const ownerAliases = ['fountainsdata', 'fountainsdata234', 'fountainsdata234@gmail.com'];
@@ -36,6 +36,15 @@ export function validatePublicIdentity(name: string, handle = '', shopName = '')
 export function getPublicUserName(user: { role?: UserRole; name?: string; shopName?: string }): string {
   if (user.role === 'admin') return 'ADMIN';
   return user.name?.trim() || user.shopName?.trim() || 'Atelier Member';
+}
+
+export function replaceSellerNameInTitle(title: string, previousName: string, nextName: string): string {
+  const previous = previousName.trim();
+  const next = nextName.trim();
+  if (!previous || !next || previous.toLocaleLowerCase() === next.toLocaleLowerCase()) return title;
+  const escaped = previous.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const matcher = new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'giu');
+  return title.replace(matcher, (_match, prefix: string) => `${prefix}${next}`);
 }
 
 export function getHandleSlug(handle: string): string {

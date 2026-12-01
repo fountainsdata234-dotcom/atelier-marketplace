@@ -1,4 +1,4 @@
-import { AdminPromoPlan, AppNotification, BroadcastMessage, ClothPost, DirectMessage, FabricRequest, SellerCollection, User, UserLocation, DiscoveryEvent, DiscoveryEventType, ListingImageAsset, ListingReport, LocationCity, LocationCountry, LocationCurrency, LocationRegion, MarketplaceAbuseFlag, MarketplaceFeedPage, MarketplaceFeedQuery, MarketplaceTrendingPage, MarketplaceTrendingQuery, MarketplaceTrendEventType, MarketplaceReviewType, MarketplaceReviewModerationStatus, MarketplaceReviewsPage, MarketplaceReview, MarketplaceReviewQueueItem, RecommendationPreferences, NearbySellerMatch, ReverseGeocodedBusinessLocation, BusinessLocationSearchResult, TailorStory, MarketplaceStyleReference, MarketplaceStyleReferencePage } from '../types';
+import { AdminActivityLogPage, AdminPromoPlan, AppNotification, BroadcastMessage, ClothPost, DirectMessage, FabricRequest, SellerCollection, User, UserLocation, DiscoveryEvent, DiscoveryEventType, ListingImageAsset, ListingReport, LocationCity, LocationCountry, LocationCurrency, LocationRegion, MarketplaceAbuseFlag, MarketplaceFeedPage, MarketplaceFeedQuery, MarketplaceTrendingPage, MarketplaceTrendingQuery, MarketplaceTrendEventType, MarketplaceReviewType, MarketplaceReviewModerationStatus, MarketplaceReviewsPage, MarketplaceReview, MarketplaceReviewQueueItem, RecommendationPreferences, NearbySellerMatch, ReverseGeocodedBusinessLocation, BusinessLocationSearchResult, TailorStory, MarketplaceStyleReference, MarketplaceStyleReferencePage } from '../types';
 
 import { getAuthToken, isSupabaseAuthReady } from './auth';
 import { uploadFormDataWithProgress } from './mediaUpload';
@@ -51,7 +51,6 @@ async function getAuthTokenForRequest() {
 function isCacheablePublicRead(path: string, method: string, token: string | null) {
   if (method !== 'GET' || token) return false;
   return path === '/api/posts'
-    || path === '/api/users'
     || path === '/api/promo-plans'
     || path.startsWith('/api/location/')
     || path.startsWith('/api/marketplace/feed?')
@@ -175,6 +174,9 @@ async function performRequest<T>(
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    if (response.status === 403 && body.code === 'ACCOUNT_BLOCKED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('atelier_account_blocked'));
+    }
     const requestError = new Error(customerMessageForHttpError(response.status, body.error, path, body.code));
     if ([502, 503, 504].includes(response.status)
       && method === 'GET'
@@ -281,6 +283,11 @@ export const api = {
     return performRequest<User[]>('/api/users', { cache: 'no-store' }, null, false);
   },
   getAdminUsers: () => request<User[]>('/api/admin/users'),
+  getAdminActivityLog: (limit = 50, cursor?: string) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    return request<AdminActivityLogPage>(`/api/admin/activity-log?${params.toString()}`, { cache: 'no-store' });
+  },
   refreshAdminUsers: () => request<User[]>('/api/admin/users', { cache: 'no-store' }),
   getProviderTelemetry: () => request<{
     ok: boolean;
@@ -519,6 +526,20 @@ export const api = {
       keepalive: eventType === 'IMPRESSION',
     });
   },
+  recordSellerProfileVisit: (sellerId: string) => request<{ recorded: boolean }>('/api/marketplace/profile-visit', {
+    method: 'POST',
+    body: JSON.stringify({ sellerId }),
+    keepalive: true,
+  }),
+  recordWhatsAppContact: (
+    sellerId: string,
+    source: 'listing' | 'seller_profile' | 'style_reference' | 'story_reply' | 'direct_message',
+    listingId?: string,
+  ) => request<{ recorded: boolean }>('/api/marketplace/whatsapp-contact', {
+    method: 'POST',
+    body: JSON.stringify({ sellerId, source, listingId }),
+    keepalive: true,
+  }),
   recordMarketplaceSearchEvent: (
     searchText: string,
     eventType: 'impression' | 'click' | 'save' | 'enquiry',
@@ -561,6 +582,11 @@ export const api = {
     return asset;
   },
   deletePost: (postId: string) => request<void>(`/api/posts/${postId}`, { method: 'DELETE' }),
+  discardListingImage: (asset: Pick<ListingImageAsset, 'url' | 'thumbnailUrl'>) =>
+    request<{ ok: boolean }>('/api/uploads/listing-image', {
+      method: 'DELETE',
+      body: JSON.stringify(asset),
+    }),
   toggleLike: (postId: string) => request<{ isLiked: boolean; likesCount: number }>(`/api/posts/${postId}/like`, { method: 'POST' }),
   toggleSave: (postId: string) => request<{ isSaved: boolean; savesCount: number }>(`/api/posts/${postId}/save`, { method: 'POST' }),
   recordDiscoveryEvent: (itemId: string, eventType: DiscoveryEventType, sessionId: string) => request<DiscoveryEvent>('/api/discovery-events', { method: 'POST', body: JSON.stringify({ itemId, eventType, sessionId }) }),

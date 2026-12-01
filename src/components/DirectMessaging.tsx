@@ -146,6 +146,11 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
     if (!activePartner?.whatsappNumber) return;
     const phone = activePartner.whatsappNumber.replace(/\D/g, '');
     const text = encodeURIComponent(`Hello ${activePartner.name}, I am messaging you from FABSATTIRE.`);
+    if (activePartner.role === 'tailor' || activePartner.role === 'fabric_seller') {
+      void api.recordWhatsAppContact(activePartner.id, 'direct_message').catch(error => {
+        console.error('Direct-message WhatsApp contact could not be recorded.', error);
+      });
+    }
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
   };
 
