@@ -2092,7 +2092,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
           )}
         </div>
       ) : (
-        <div className="marketplace-masonry">
+        <div className="marketplace-feed-masonry">
           {visiblePosts.map((post, postIndex) => {
             const daySeed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, ''));
             const railInterval = 5 + ((daySeed * 7 + Math.max(0, visiblePosts.length) * 3) % 6);
@@ -2192,7 +2192,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     </span>
                     {post.categoryId && <span className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold capitalize ${isDarkMode ? 'border-neutral-800 bg-neutral-950/85 text-white' : 'border-neutral-200 bg-white/90 text-neutral-800'}`}>{post.categoryId.replace(/[-_]/g, ' ')}</span>}
                   </div>
-                  <div className="absolute right-3 top-3 z-20 flex flex-col gap-3">
+                  <div className="absolute right-3 top-3 z-20 flex flex-row gap-4">
                     <button
                       type="button"
                       onClick={event => handleSave(post, event.currentTarget)}
@@ -2200,7 +2200,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       aria-pressed={isSaved}
                       aria-label={`${isSaved ? 'Remove saved listing' : 'Save listing'}: ${post.title}`}
                       title={isSaved ? 'Remove from saved listings' : 'Save listing'}
-                      className={`grid h-10 w-10 place-items-center rounded-full backdrop-blur-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      className={`grid h-11 w-11 place-items-center rounded-full backdrop-blur-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                         isSaved
                           ? 'bg-amber-500 text-neutral-950 font-bold shadow'
                           : 'border border-white/20 bg-black/70 text-white hover:bg-black/90'
@@ -2234,7 +2234,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       disabled={pendingActions.has(`feedback-${post.id}`)}
                       aria-label={`Show me fewer listings like ${post.title}`}
                       title="Not interested"
-                      className="grid h-10 w-10 place-items-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-md hover:bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      className="grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-md hover:bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                     >
                       <EyeOff className="h-4 w-4" />
                     </button>}
