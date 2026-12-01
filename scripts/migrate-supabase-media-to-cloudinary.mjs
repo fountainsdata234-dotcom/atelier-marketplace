@@ -40,6 +40,7 @@ async function listStorageObjects() {
       if (error) throw error;
       const items = data || [];
       for (const item of items) {
+        if (item.name === '.emptyFolderPlaceholder') continue;
         const path = folder ? `${folder}/${item.name}` : item.name;
         if (item.id) {
           const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};

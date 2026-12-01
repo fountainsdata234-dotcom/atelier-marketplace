@@ -5,6 +5,7 @@ import { User, ClothPost, AdminPromoPlan, BroadcastMessage, UserRole, AppNotific
 import { storageService } from './services/storage';
 import { NeedleThreadBackground } from './components/NeedleThreadBackground';
 import { IntroLoader } from './components/IntroLoader';
+import { BlockedAccountPage } from './components/BlockedAccountPage';
 import { Navbar } from './components/Navbar';
 import { LandingPage } from './components/LandingPage';
 import { CollectionPage } from './components/CollectionPage';
@@ -714,6 +715,13 @@ export default function App() {
       }
       setNotifications(storageService.getNotifications(currentUser.id).slice(0, 4));
     };
+    const handleAccountBlocked = () => {
+      const user = currentUserRef.current;
+      if (!user || user.isBlocked) return;
+      const blockedUser = storageService.upsertUser({ ...user, isBlocked: true });
+      currentUserRef.current = blockedUser;
+      setCurrentUser(blockedUser);
+    };
 
     window.addEventListener('atelier_users_updated', handleUsersUpdate);
     window.addEventListener('atelier_posts_updated', handlePostsUpdate);
@@ -722,6 +730,7 @@ export default function App() {
     window.addEventListener('atelier_broadcast_received', handleBroadcastsUpdate);
     window.addEventListener('navigate_to_tab', handleNavigateTab);
     window.addEventListener('atelier_notifications_updated', handleNotificationsUpdate);
+    window.addEventListener('atelier_account_blocked', handleAccountBlocked);
 
     return () => {
       unsubscribeAuth?.();
@@ -739,6 +748,7 @@ export default function App() {
       window.removeEventListener('atelier_broadcast_received', handleBroadcastsUpdate);
       window.removeEventListener('navigate_to_tab', handleNavigateTab);
       window.removeEventListener('atelier_notifications_updated', handleNotificationsUpdate);
+      window.removeEventListener('atelier_account_blocked', handleAccountBlocked);
     };
   }, [currentUser?.id]);
 
@@ -1298,7 +1308,7 @@ export default function App() {
       >
         <ArrowUp className="h-5 w-5" />
       </button>
-      {currentView !== 'landing' && <LuminaFloatingShortcut isDarkMode={isDarkMode} onOpen={() => {
+      {currentView !== 'landing' && !currentUser?.isBlocked && <LuminaFloatingShortcut isDarkMode={isDarkMode} onOpen={() => {
           setSharedSeller(null);
           setSharedPostId(null);
           setSelectedPostId(null);
@@ -1314,7 +1324,9 @@ export default function App() {
 
       {/* 5. Main View Content */}
       <main className={`view-content-stage min-w-0 flex-1 ${!currentUser && currentView === 'landing' ? 'pb-8' : 'pb-24'} lg:pb-8`}>
-        {isDataLoading ? <ContentSkeleton isDarkMode={isDarkMode} /> : <Suspense fallback={<ContentSkeleton isDarkMode={isDarkMode} />}>
+        {currentUser?.isBlocked ? (
+          <BlockedAccountPage currentUser={currentUser} isDarkMode={isDarkMode} onLogout={handleLogout} />
+        ) : isDataLoading ? <ContentSkeleton isDarkMode={isDarkMode} /> : <Suspense fallback={<ContentSkeleton isDarkMode={isDarkMode} />}>
           <AnimatePresence mode="wait" initial={false}>
           {currentView === 'landing' && (
             <motion.div
@@ -1530,10 +1542,10 @@ export default function App() {
         </Suspense>
       )}
 
-      <Footer isDarkMode={isDarkMode} onNavigate={navigateToView} />
+      {!currentUser?.isBlocked && <Footer isDarkMode={isDarkMode} onNavigate={navigateToView} />}
 
       <AnimatePresence>
-        {(currentUser || ['about', 'contact', 'privacy'].includes(currentView)) && (
+        {!currentUser?.isBlocked && (currentUser || ['about', 'contact', 'privacy'].includes(currentView)) && (
           <MobileBottomNav
             key={currentUser ? 'authenticated-mobile-bottom-nav' : 'legal-mobile-bottom-nav'}
             currentUser={currentUser}

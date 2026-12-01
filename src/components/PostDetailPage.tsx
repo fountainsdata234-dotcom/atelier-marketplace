@@ -45,6 +45,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
   const [reportMessage, setReportMessage] = useState<string | null>(null);
   const [sellerAvatarUnavailable, setSellerAvatarUnavailable] = useState(false);
   const seller = users.find(user => user.id === post?.authorId);
+  const imageFallback = post?.imageAssets?.find(asset => asset.url === selectedImageUrl)?.thumbnailUrl
+    || post?.imageAssets?.[0]?.thumbnailUrl;
   useEffect(() => setSellerAvatarUnavailable(false), [seller?.avatarUrl]);
   const userById = useMemo(() => new Map(users.map(user => [user.id, user])), [users]);
   const postTags = useMemo(() => new Set((post?.tags || []).map(tag => tag.trim().toLowerCase()).filter(Boolean)), [post?.tags]);
@@ -137,7 +139,12 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
 
   const renderRelatedCard = (relatedPost: ClothPost) => (
     <button key={relatedPost.id} type="button" onClick={() => onSelectPost(relatedPost)} className={`group min-w-0 overflow-hidden rounded-xl border text-left transition-colors hover:border-amber-500/50 ${surface}`}>
-      <PostImage src={relatedPost.imageAssets?.find(asset => asset.url)?.url || relatedPost.imageUrl} alt={relatedPost.title} className="aspect-[4/3]" />
+      <PostImage
+        src={relatedPost.imageAssets?.find(asset => asset.url)?.url || relatedPost.imageUrl}
+        fallbackSrc={relatedPost.imageAssets?.[0]?.thumbnailUrl}
+        alt={relatedPost.title}
+        className="aspect-[4/3]"
+      />
       <span className="block truncate px-3 pt-2.5 text-xs font-semibold">{relatedPost.title}</span>
       <span className={`block truncate px-3 pb-3 pt-1 text-[10px] ${muted}`}>{relatedPost.tags.slice(0, 2).map(tag => `#${tag}`).join(' ')}</span>
     </button>
@@ -157,7 +164,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
               aria-label={`View ${post.imageAlt || post.title} full screen`}
               className="block h-full min-h-[320px] w-full cursor-zoom-in sm:min-h-[480px] lg:min-h-[620px]"
             >
-              <PostImage src={selectedImageUrl || post.imageUrl} alt={post.imageAlt || post.title} className="h-full min-h-[320px] w-full sm:min-h-[480px] lg:min-h-[620px]" imageClassName="max-h-[78vh]" fetchPriority="high" decoding="async" />
+              <PostImage src={selectedImageUrl || post.imageUrl} fallbackSrc={imageFallback} alt={post.imageAlt || post.title} className="h-full min-h-[320px] w-full sm:min-h-[480px] lg:min-h-[620px]" imageClassName="max-h-[78vh]" fetchPriority="high" decoding="async" />
             </button>
           </div>
           {post.tags.length > 0 && <div className="flex flex-wrap gap-2 border-t border-neutral-800/60 p-4">{post.tags.map(tag => <span key={tag} className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-400">#{tag}</span>)}</div>}
@@ -234,6 +241,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
               <div className="h-full w-full origin-center transition-transform duration-200" style={{ transform: `scale(${imageZoom})` }}>
                 <PostImage
                   src={selectedImageUrl || post.imageUrl}
+                  fallbackSrc={imageFallback}
                   alt={post.imageAlt || post.title}
                   className="h-full w-full rounded-xl"
                   imageClassName="max-h-[92vh] cursor-zoom-out"

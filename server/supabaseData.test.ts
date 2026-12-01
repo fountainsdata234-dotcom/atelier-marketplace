@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { buildMarketplaceCursorFilter, isMissingRpcFunction, type MarketplaceCursor } from './supabaseData.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildMarketplaceCursorFilter, getListingMediaPublicIds, isMissingRpcFunction, type MarketplaceCursor } from './supabaseData.js';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('marketplace keyset pagination', () => {
   it('keeps Newest Uploads strictly ordered by publication time and stable id', () => {
@@ -12,6 +16,33 @@ describe('marketplace keyset pagination', () => {
       'published_at.lt.2026-10-15T11:00:00.000Z,'
       + 'and(published_at.eq.2026-10-15T11:00:00.000Z,id.lt.00000000-0000-4000-8000-000000000001)',
     );
+  });
+
+  describe('listing media cleanup IDs', () => {
+    it('collects only verified Cloudinary assets belonging to the listing owner', () => {
+      vi.stubEnv('CLOUDINARY_CLOUD_NAME', 'atelier-test');
+      const publicIds = getListingMediaPublicIds([
+        'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/posts/user-123/photo.jpg',
+        'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/posts/user-123/photo-thumb.jpg',
+        'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/posts/user-1234/other.jpg',
+        'https://res.cloudinary.com/other-account/image/upload/v1740000000/posts/user-123/foreign.jpg',
+        'https://example.com/image.jpg',
+      ], 'user-123');
+
+      expect(publicIds).toEqual([
+        'posts/user-123/photo',
+        'posts/user-123/photo-thumb',
+      ]);
+    });
+
+    it('rejects malformed media paths from the configured Cloudinary account', () => {
+      vi.stubEnv('CLOUDINARY_CLOUD_NAME', 'atelier-test');
+
+      expect(() => getListingMediaPublicIds(
+        'https://res.cloudinary.com/atelier-test/image/upload/posts/user-123/%2e%2e/image.jpg',
+        'user-123',
+      )).toThrow('could not be verified');
+    });
   });
 
   it('does not use promotion status as an organic relevance cursor', () => {

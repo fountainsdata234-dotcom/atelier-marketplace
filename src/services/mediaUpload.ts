@@ -52,7 +52,7 @@ export async function prepareStoryImageForUpload(file: File): Promise<File> {
   try {
     compressed = await compressImageBlob(file, 2048);
   } catch {
-    throw new Error('This photo could not be compressed on your device. Choose a JPEG or PNG photo under 5 MB.');
+    throw new Error('This photo could not be compressed on your device. Choose a JPEG or PNG photo under 3 MB.');
   }
   if (compressed === file) return file;
   const outputName = file.name.replace(/\.[^.]+$/, '') || 'story';

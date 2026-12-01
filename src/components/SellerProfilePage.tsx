@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Ban, MapPin, Phone, Search, Share2, Users, CheckCircle2, Grid3X3, Layers } from 'lucide-react';
 import { ClothPost, SellerCollection, User } from '../types';
 import { getProfileInitials, getRoleLabel } from '../utils/profile';
 import { api } from '../services/api';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
+import { buildWhatsAppUrl } from '../utils/whatsapp';
 import { PostImage } from './PostImage';
 import { MarketplaceReviews } from './MarketplaceReviews';
 
@@ -23,6 +24,14 @@ interface SellerProfilePageProps {
 }
 
 export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, posts, featuredPostId, currentUser, onOpenAuth, isDarkMode, onBack, onShare, onToggleFollow, onSelectPost }) => {
+  const profileVisitLoggedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (profileVisitLoggedRef.current === seller.id) return;
+    profileVisitLoggedRef.current = seller.id;
+    void api.recordSellerProfileVisit(seller.id).catch(error => {
+      console.error('Seller profile visit could not be recorded.', error);
+    });
+  }, [seller.id]);
   const allSellerPosts = useMemo(() => posts.filter(post =>
     post.authorId === seller.id
     && !post.deletedAt
@@ -87,6 +96,10 @@ export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, po
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   }), [allSellerPosts, searchQuery, selectedTag, sortBy]);
   const surface = isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm';
+  const sellerWhatsAppUrl = buildWhatsAppUrl(
+    seller.whatsappNumber || seller.phone,
+    `Hello ${seller.shopName || seller.name}, I found your profile on FABSATTIRE and would like to discuss your services.`,
+  );
   const openSellerListings = () => document.getElementById('seller-collection-listings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const openCollection = () => {
     if (publicCollections.length > 0) {
@@ -175,7 +188,7 @@ export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, po
           </div>
           {seller.bio && <p className="relative mt-6 max-w-2xl text-sm leading-relaxed text-neutral-200">{seller.bio}</p>}
           {blockError && <p role="status" className="relative mt-3 text-xs text-red-300">{blockError}</p>}
-          <div className="relative mt-6 flex flex-wrap gap-3 text-xs text-neutral-200"><span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-amber-300" />{[seller.location.businessAddress, seller.location.city, seller.location.state, seller.location.country].filter(Boolean).join(', ')}</span><span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-amber-300" />{Array.isArray(seller.followers) ? seller.followers.length : 0} followers</span>{seller.whatsappNumber && <a href={`https://wa.me/${seller.whatsappNumber.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-emerald-300"><Phone className="h-3.5 w-3.5" /> WhatsApp</a>}</div>
+          <div className="relative mt-6 flex flex-wrap gap-3 text-xs text-neutral-200"><span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-amber-300" />{[seller.location.businessAddress, seller.location.city, seller.location.state, seller.location.country].filter(Boolean).join(', ')}</span><span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-amber-300" />{Array.isArray(seller.followers) ? seller.followers.length : 0} followers</span>{sellerWhatsAppUrl && <a href={sellerWhatsAppUrl} onClick={() => { void api.recordWhatsAppContact(seller.id, 'seller_profile').catch(error => console.error('Merchant WhatsApp contact could not be recorded.', error)); }} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-emerald-300"><Phone className="h-3.5 w-3.5" /> WhatsApp</a>}</div>
           <div className="relative mt-7 grid max-w-xl grid-cols-2 gap-2 border-t border-white/10 pt-5 text-center"><div><strong className="block text-lg text-white">{sellerPosts.length}</strong><span className="text-[9px] uppercase tracking-[0.16em] text-neutral-400">Pieces</span></div><div><strong className="block text-lg text-white">{seller.followers?.length || 0}</strong><span className="text-[9px] uppercase tracking-[0.16em] text-neutral-400">Followers</span></div></div>
           <div className="relative mt-5 grid gap-3 rounded-2xl border border-white/10 bg-black/20 p-4 text-xs sm:grid-cols-2">
             <div>
@@ -269,7 +282,7 @@ export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, po
           </div>
           <p className="mt-2 text-[10px] text-neutral-500">{sellerPosts.length} matching piece{sellerPosts.length === 1 ? '' : 's'}</p>
         </div>
-        <div id="seller-collection-listings" className="scroll-mt-24 p-5 sm:p-8"><div className="mb-6 flex flex-col gap-4 border-b border-neutral-800/70 pb-5 sm:flex-row sm:items-end sm:justify-between"><div><div className="flex items-center gap-2"><Grid3X3 className="h-4 w-4 text-amber-500" /><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-500">The collection</p></div><h2 className="mt-1 text-2xl font-serif font-bold">{seller.name}'s edit</h2><p className="mt-1 max-w-xl text-xs text-neutral-400">A considered edit of garments and materials published by this {getRoleLabel(seller.role).toLowerCase()}.</p><div className="mt-3 flex flex-wrap gap-1.5">{collectionTags.map(tag => <span key={tag} className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-amber-400">{tag}</span>)}</div></div><span className="text-xs text-neutral-400">{sellerPosts.length} piece{sellerPosts.length === 1 ? '' : 's'} available</span></div>{sellerPosts.length === 0 ? <p className="rounded-2xl border border-dashed border-neutral-700 p-8 text-center text-xs text-neutral-400">{allSellerPosts.length > 0 ? 'No pieces match these filters.' : 'This seller has not published a collection yet.'}</p> : <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{sellerPosts.map(post => <article id={`collection-post-${post.id}`} key={post.id} className={`group cursor-pointer overflow-hidden rounded-2xl border transition ${featuredPostId === post.id ? 'border-amber-400 ring-2 ring-amber-400/60 shadow-xl shadow-amber-500/20' : isDarkMode ? 'border-neutral-800 bg-neutral-950/60 hover:border-amber-500/40' : 'border-neutral-200 bg-neutral-50 hover:border-amber-500/40'}`}><div className="relative overflow-hidden"><PostImage src={post.imageAssets?.find(asset => asset.url)?.url || post.imageUrl} alt={post.title} className="aspect-[4/3]" loading="lazy" />{featuredPostId === post.id && <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-neutral-950"><CheckCircle2 className="h-3 w-3" /> Shared piece</span>}</div><div className="p-4"><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-500">{post.tags[0] || getRoleLabel(seller.role)}</p><h3 className="mt-1 font-serif text-lg font-bold">{post.title}</h3><p className="mt-1 line-clamp-2 text-xs text-neutral-400">{post.description || 'Contact the seller for details about this piece.'}</p><div className="mt-3 flex items-center justify-between text-[10px] text-neutral-400"><span>{post.likes?.length || 0} likes</span><span>{post.saves?.length || 0} saves</span>        <span>{new Date(post.createdAt).toLocaleDateString()}</span></div></div></article>)}</div>}</div>
+        <div id="seller-collection-listings" className="scroll-mt-24 p-5 sm:p-8"><div className="mb-6 flex flex-col gap-4 border-b border-neutral-800/70 pb-5 sm:flex-row sm:items-end sm:justify-between"><div><div className="flex items-center gap-2"><Grid3X3 className="h-4 w-4 text-amber-500" /><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-500">The collection</p></div><h2 className="mt-1 text-2xl font-serif font-bold">{seller.name}'s edit</h2><p className="mt-1 max-w-xl text-xs text-neutral-400">A considered edit of garments and materials published by this {getRoleLabel(seller.role).toLowerCase()}.</p><div className="mt-3 flex flex-wrap gap-1.5">{collectionTags.map(tag => <span key={tag} className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-amber-400">{tag}</span>)}</div></div><span className="text-xs text-neutral-400">{sellerPosts.length} piece{sellerPosts.length === 1 ? '' : 's'} available</span></div>{sellerPosts.length === 0 ? <p className="rounded-2xl border border-dashed border-neutral-700 p-8 text-center text-xs text-neutral-400">{allSellerPosts.length > 0 ? 'No pieces match these filters.' : 'This seller has not published a collection yet.'}</p> : <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{sellerPosts.map(post => <article id={`collection-post-${post.id}`} key={post.id} className={`group cursor-pointer overflow-hidden rounded-2xl border transition ${featuredPostId === post.id ? 'border-amber-400 ring-2 ring-amber-400/60 shadow-xl shadow-amber-500/20' : isDarkMode ? 'border-neutral-800 bg-neutral-950/60 hover:border-amber-500/40' : 'border-neutral-200 bg-neutral-50 hover:border-amber-500/40'}`}><div className="relative overflow-hidden"><PostImage src={post.imageAssets?.find(asset => asset.url)?.url || post.imageUrl} fallbackSrc={post.imageAssets?.[0]?.thumbnailUrl} alt={post.title} className="aspect-[4/3]" loading="lazy" />{featuredPostId === post.id && <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-neutral-950"><CheckCircle2 className="h-3 w-3" /> Shared piece</span>}</div><div className="p-4"><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-500">{post.tags[0] || getRoleLabel(seller.role)}</p><h3 className="mt-1 font-serif text-lg font-bold">{post.title}</h3><p className="mt-1 line-clamp-2 text-xs text-neutral-400">{post.description || 'Contact the seller for details about this piece.'}</p><div className="mt-3 flex items-center justify-between text-[10px] text-neutral-400"><span>{post.likes?.length || 0} likes</span><span>{post.saves?.length || 0} saves</span>        <span>{new Date(post.createdAt).toLocaleDateString()}</span></div></div></article>)}</div>}</div>
       </section>
       <MarketplaceReviews
         type="seller"

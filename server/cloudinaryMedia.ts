@@ -108,6 +108,7 @@ export async function deleteCloudinaryUserMedia(userId: string): Promise<void> {
           resource_type: resourceType,
           type: 'upload',
           max_results: 500,
+          invalidate: true,
           ...(nextCursor ? { next_cursor: nextCursor } : {}),
         });
         if (result.deleted && Object.values(result.deleted).some(value => !['ok', 'deleted', 'not found', 'not_found'].includes(String(value)))) {
