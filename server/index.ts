@@ -15,7 +15,7 @@ import { listLocationCountries, listLocationCurrencies, listLocationRegions, res
 import { adminAuth, firebaseAdminEnabled, firestore } from './firebaseAdmin.js';
 import type { UserLocation, UserRole } from '../src/types.js';
 import { parseMarketplaceSearch } from '../src/utils/marketplaceSearch.js';
-import { replaceSellerNameInTitle } from '../src/utils/profile.js';
+import { matchesReservedPublicIdentity, replaceSellerNameInTitle } from '../src/utils/profile.js';
 import {
   MAX_IMAGE_UPLOAD_BYTES,
   MAX_STORY_IMAGE_UPLOAD_BYTES,
@@ -166,13 +166,34 @@ const bossIdentity = {
 
 const reservedIdentityPattern = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator|oba)([\s_.-]|$)/i;
 const normalizeReservedIdentity = (value: string) => value.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+let activeAdminIdentityValues: string[] = [];
+let activeAdminIdentityCacheExpiresAt = 0;
+const ACTIVE_ADMIN_IDENTITY_CACHE_MS = 30_000;
+
+async function refreshActiveAdminIdentityValues(force = false): Promise<string[]> {
+  if (!force && Date.now() < activeAdminIdentityCacheExpiresAt) return activeAdminIdentityValues;
+
+  const profiles = supabaseDataEnabled
+    ? await listProfiles()
+    : (await firestore.collection('profiles').where('role', '==', 'admin').get()).docs.map(doc => doc.data());
+  activeAdminIdentityValues = [
+    bossIdentity.name,
+    bossIdentity.email.split('@')[0],
+    ...profiles
+      .filter(profile => profile.role === 'admin')
+      .flatMap(profile => [profile.name, profile.handle, profile.shopName, profile.shop_name])
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0),
+  ];
+  activeAdminIdentityCacheExpiresAt = Date.now() + ACTIVE_ADMIN_IDENTITY_CACHE_MS;
+  return activeAdminIdentityValues;
+}
+
 function isReservedPublicIdentity(value: string, includeOwnerIdentity = false) {
   if (!value.trim()) return false;
   const normalized = normalizeReservedIdentity(value);
   if (reservedIdentityPattern.test(value) || ['admin', 'administrator', 'owner', 'siteowner', 'boss', 'superadmin', 'superadministrator', 'oba'].includes(normalized.replace(/\s+/g, ''))) return true;
   if (!includeOwnerIdentity) return false;
-  const ownerValues = [bossIdentity.name, bossIdentity.email.split('@')[0]];
-  return ownerValues.some(ownerValue => normalized === normalizeReservedIdentity(ownerValue));
+  return matchesReservedPublicIdentity(value, [bossIdentity.name, bossIdentity.email.split('@')[0], ...activeAdminIdentityValues]);
 }
 
 function isPublicProfileVisible(profile: Record<string, unknown>) {
@@ -180,6 +201,12 @@ function isPublicProfileVisible(profile: Record<string, unknown>) {
   if (profile.role === 'admin') return true;
   return !['name', 'handle', 'shop_name', 'shopName'].some(field =>
     isReservedPublicIdentity(String(profile[field] || ''), true));
+}
+
+function getPublicAuthorName(profile: Record<string, unknown>, fallback = 'Atelier Member') {
+  if (profile.role === 'admin') return String(profile.name || fallback);
+  if (!isPublicProfileVisible(profile)) return fallback;
+  return String(profile.shop_name || profile.shopName || profile.name || fallback);
 }
 
 const geminiUsageTracker = {
@@ -1847,6 +1874,13 @@ app.get('/api/seller-collections', requireAuth, requireActiveAccount, async (req
 
 app.get('/api/public/seller-collections', async (req: Request, res: Response) => {
   res.set('Cache-Control', 'no-store');
+  try {
+    await refreshActiveAdminIdentityValues();
+  } catch (error) {
+    console.error('Administrator identities could not be refreshed for public collections.', error);
+    res.status(503).json({ error: 'Public seller collections are temporarily unavailable.' });
+    return;
+  }
   if (supabaseDataEnabled) {
     const collections = await getAllSellerCollections();
     res.json(snakeToCamel(collections
@@ -2272,6 +2306,7 @@ async function cleanupExpiredInboxRecords() {
 app.get('/api/stories', async (req: AuthenticatedRequest, res) => {
   res.set('Cache-Control', 'private, no-store, max-age=0');
   try {
+    await refreshActiveAdminIdentityValues();
     try {
       await cleanupExpiredStories();
     } catch (error) {
@@ -3240,7 +3275,11 @@ app.put('/api/profile', requireAuth, requireActiveAccount, async (req: Authentic
   const existingProfile = await readProfile(req.authUser!.uid);
   const isAdminProfile = existingProfile?.role === 'admin' || req.authUser!.admin === true;
   if (!isAdminProfile) {
-    const reservedField = ['name', 'handle', 'shopName'].find(field => isReservedPublicIdentity(String(profile[field] || ''), true));
+    const activeAdminIdentities = await refreshActiveAdminIdentityValues();
+    const reservedField = ['name', 'handle', 'shopName'].find(field => (
+      isReservedPublicIdentity(String(profile[field] || ''), true)
+      || matchesReservedPublicIdentity(String(profile[field] || ''), activeAdminIdentities)
+    ));
     if (reservedField) {
       res.status(400).json({ error: 'Admin, OBA, owner, boss, site-owner, and the owner’s identity are reserved and cannot be used by another account.' });
       return;
@@ -3316,6 +3355,7 @@ app.put('/api/profile', requireAuth, requireActiveAccount, async (req: Authentic
     const saved = await firestore.collection('profiles').doc(req.authUser!.uid).get();
     savedProfile = saved.data() as Record<string, unknown>;
   }
+  if (isAdminProfile) activeAdminIdentityCacheExpiresAt = 0;
   const renamedListings = nameReplacements.length
     ? supabaseDataEnabled
       ? await renameSellerListingTitles(req.authUser!.uid, nameReplacements)
@@ -3498,6 +3538,7 @@ app.get('/api/posts', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const search = typeof req.query.q === 'string' ? listingText(req.query.q, 80) : '';
   try {
+    await refreshActiveAdminIdentityValues();
     if (!search && postsCache && postsCache.expiresAt > Date.now()) {
       setMarketplaceResponseCacheHeaders(req, res);
       res.json(postsCache.value);
@@ -3513,7 +3554,7 @@ app.get('/api/posts', async (req, res) => {
         return {
           ...normalized,
           id: String(normalized.id),
-          authorName: String(author.shop_name || author.shopName || author.name || 'Atelier Member'),
+          authorName: getPublicAuthorName(author),
           authorRole: author.role || 'tailor',
           authorHandle: author.handle || '@atelier_member',
           authorAvatar: author.avatar_url || author.avatarUrl || '',
@@ -3545,7 +3586,7 @@ app.get('/api/posts', async (req, res) => {
         const validRatings = ratingsSnapshot.docs.map(item => ({ userId: item.id, rating: Number(item.data().rating) })).filter(item => item.rating >= 1 && item.rating <= 5);
         return {
           id: doc.id, ...data,
-          authorName: author.shopName || author.name || 'Atelier Member', authorRole: author.role || 'tailor',
+          authorName: getPublicAuthorName(author), authorRole: author.role || 'tailor',
           authorHandle: author.handle || '@atelier_member', authorAvatar: author.avatarUrl || '', authorLocation: author.location || { country: '', state: '', city: '' },
           authorIsBlocked: author.isBlocked === true, authorWhatsapp: author.whatsappNumber || '', isBlocked: data.isBlocked === true,
           likes: likesSnapshot.docs.map(item => item.id), saves: savesSnapshot.docs.map(item => item.id),
@@ -3673,6 +3714,13 @@ app.get('/api/marketplace/feed', optionalAuth, async (req: AuthenticatedRequest,
   }
   const locationHint = parseMarketplaceSearch(search).locationHint;
   const cacheKey = JSON.stringify({ view, sort, search, categoryId, tag, country, state, city, minimumPrice, maximumPrice, currency, material, colour, size, fulfilment, availability, cursor, limitValue });
+  try {
+    await refreshActiveAdminIdentityValues();
+  } catch (error) {
+    console.error('Administrator identities could not be refreshed for the marketplace feed.', error);
+    res.status(503).json({ error: 'Marketplace listings could not be loaded right now. Please retry.' });
+    return;
+  }
   const cached = req.authUser || req.headers.authorization ? undefined : marketplaceFeedCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     setMarketplaceResponseCacheHeaders(req, res);
@@ -3735,7 +3783,7 @@ app.get('/api/marketplace/feed', optionalAuth, async (req: AuthenticatedRequest,
         id,
         title: String(post.title || 'Untitled atelier listing'),
         authorId: String(post.authorId || ''),
-        authorName: String(author.shop_name || author.name || 'Atelier Member'),
+        authorName: getPublicAuthorName(author),
         authorRole: author.role === 'fabric_seller' ? 'fabric_seller' : 'tailor',
         authorHandle: String(author.handle || '@atelier_member'),
         authorAvatar: String(author.avatar_url || ''),
@@ -3920,6 +3968,7 @@ app.get('/api/marketplace/listings/:listingId/image-download', optionalAuth, asy
 
 app.get('/api/marketplace/featured', optionalAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    await refreshActiveAdminIdentityValues();
     const rows = await getMarketplaceFeaturedPosts(48, req.authUser?.uid);
     const ids = rows.map(row => String(row.id));
     const interactions = await getMarketplaceViewerInteractions(ids, req.authUser?.uid);
@@ -3932,7 +3981,7 @@ app.get('/api/marketplace/featured', optionalAuth, async (req: AuthenticatedRequ
         id,
         title: String(post.title || 'Untitled atelier listing'),
         authorId: String(post.authorId || ''),
-        authorName: String(author.shop_name || author.name || 'Atelier Member'),
+        authorName: getPublicAuthorName(author),
         authorRole: author.role === 'fabric_seller' ? 'fabric_seller' : 'tailor',
         authorHandle: String(author.handle || '@atelier_member'),
         authorAvatar: String(author.avatar_url || ''),
@@ -3971,6 +4020,7 @@ app.get('/api/marketplace/trending', optionalAuth, async (req: AuthenticatedRequ
   }
 
   try {
+    await refreshActiveAdminIdentityValues();
     const result = await getMarketplaceTrendingPage({
       category: category as MarketplaceTrendCategory,
       scopeType: scopeType as 'global' | 'region' | 'category' | 'style',
@@ -4010,7 +4060,7 @@ app.get('/api/marketplace/trending', optionalAuth, async (req: AuthenticatedRequ
         id,
         title: String(post.title || 'Untitled atelier listing'),
         authorId: String(post.authorId || ''),
-        authorName: String(author.shop_name || author.name || 'Atelier Member'),
+        authorName: getPublicAuthorName(author),
         authorRole: author.role === 'fabric_seller' ? 'fabric_seller' : 'tailor',
         authorHandle: String(author.handle || '@atelier_member'),
         authorAvatar: String(author.avatar_url || ''),
@@ -4257,6 +4307,7 @@ app.post('/api/marketplace/profile-visit', optionalAuth, requireActiveAccount, a
     return;
   }
   try {
+    await refreshActiveAdminIdentityValues();
     const seller = await readProfile(sellerId);
     if (!seller || !['tailor', 'fabric_seller'].includes(String(seller.role)) || !isPublicProfileVisible(seller)) {
       res.status(404).json({ error: 'That public seller profile could not be found.' });
@@ -4291,6 +4342,7 @@ app.post('/api/marketplace/whatsapp-contact', optionalAuth, requireActiveAccount
   }
   if (req.authUser && !await enforceAbuseLimit(req, res, 'whatsapp_contact', sellerId)) return;
   try {
+    await refreshActiveAdminIdentityValues();
     const seller = await readProfile(sellerId);
     if (!seller || !['tailor', 'fabric_seller'].includes(String(seller.role)) || !isPublicProfileVisible(seller)) {
       res.status(404).json({ error: 'That public merchant could not be found.' });
@@ -4337,6 +4389,7 @@ async function listAllAuthUsers() {
 app.get('/api/users', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
+    await refreshActiveAdminIdentityValues();
     if (supabaseDataEnabled) {
       const profiles = await getUsers();
       const users = profiles.filter(profile => isPublicProfileVisible(profile as Record<string, unknown>)).map(profile => {

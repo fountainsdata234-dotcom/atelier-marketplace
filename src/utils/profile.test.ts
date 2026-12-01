@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { replaceSellerNameInTitle, validatePublicIdentity } from './profile';
+import { matchesReservedPublicIdentity, replaceSellerNameInTitle, validatePublicIdentity } from './profile';
 
 describe('validatePublicIdentity', () => {
   it('reserves OBA in names, handles, and shop names', () => {
@@ -22,5 +22,11 @@ describe('validatePublicIdentity', () => {
   it('continues to reserve admin identities without rejecting similar words', () => {
     expect(validatePublicIdentity('Admin Atelier')).not.toBeNull();
     expect(validatePublicIdentity('Aoba Tailoring', '@aoba')).toBeNull();
+  });
+
+  it('reserves the active administrator identity regardless of case or separators', () => {
+    expect(matchesReservedPublicIdentity('@Jane-Doe', ['Jane Doe'])).toBe(true);
+    expect(validatePublicIdentity('Jane_Doe', '@different', '', ['Jane Doe'])).not.toBeNull();
+    expect(validatePublicIdentity('Janet Doe', '@janet', '', ['Jane Doe'])).toBeNull();
   });
 });

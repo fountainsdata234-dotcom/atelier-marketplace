@@ -1342,8 +1342,6 @@ export default function App() {
                 onNavigate={navigateToView}
                 isDarkMode={isDarkMode}
                 promotedTailors={users.filter(user => user.isPromoted && user.role === 'tailor').slice(0, 12)}
-                promotedSellers={users.filter(user => user.isPromoted && (user.role === 'tailor' || user.role === 'fabric_seller'))}
-                promotedPosts={posts.filter(post => post.isPromoted || users.some(user => user.isPromoted && user.id === post.authorId))}
                 onSelectSeller={handleSelectSeller}
               />
             </motion.div>
