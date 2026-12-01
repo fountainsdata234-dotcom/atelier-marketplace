@@ -1365,8 +1365,8 @@
 }
 
 .marketplace-feed-masonry {
-  columns: 2;
-  column-gap: 0.75rem;
+  columns: 1;
+  column-gap: 0;
 }
 
 .marketplace-card {
@@ -1403,7 +1403,7 @@
 
 @media (min-width: 640px) {
   .marketplace-feed-masonry {
-    columns: 3;
+    columns: 2;
     column-gap: 1rem;
   }
 
@@ -1412,8 +1412,14 @@
 
 @media (min-width: 1024px) {
   .marketplace-feed-masonry {
-    columns: 4;
+    columns: 3;
     column-gap: 1.25rem;
+  }
+}
+
+@media (min-width: 1440px) {
+  .marketplace-feed-masonry {
+    columns: 4;
   }
 }
 
