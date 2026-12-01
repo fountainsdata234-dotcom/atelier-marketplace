@@ -8,17 +8,20 @@ interface LandingPageProps {
   onNavigate: (view: string) => void;
   isDarkMode: boolean;
   promotedTailors: User[];
+  promotedSellers: User[];
   promotedPosts: ClothPost[];
   onSelectSeller: (seller: User) => void;
 }
 
-const slides: { eyebrow: string; title: string; highlight: string; description: string; image: string; imagePosition: string; note: string; imageCredit?: string; imageCreditUrl?: string }[] = [
+type LandingSlide = { eyebrow: string; title: string; highlight: string; description: string; image: string; imagePosition: string; note: string; imageCredit?: string; imageCreditUrl?: string };
+
+const baseSlides: LandingSlide[] = [
   {
     eyebrow: 'Made for the way you dress',
     title: 'Wear something',
     highlight: 'made for you.',
     description: 'Meet skilled tailors who turn your ideas, your measurements, and your favourite fabric into a fit that feels unmistakably yours.',
-    image: '/assets/landing-fashion.jpg',
+    image: 'https://sanimgcdn.com/u/1bbfd25c075c475ab1334991284af7c22.jpg',
     imagePosition: 'center 52%',
     note: 'A better fit begins with a conversation',
   },
@@ -27,21 +30,48 @@ const slides: { eyebrow: string; title: string; highlight: string; description: 
     title: 'Your craft deserves',
     highlight: 'to be seen.',
     description: 'Build your studio’s presence, share the details behind your work, and find people who value the skill in every stitch.',
-    image: '/assets/landing-sewing-machine.jpg',
+    image: 'https://sanimgcdn.com/u/addf8a2bb7f2d8be4acc54f375482105.jpg',
     imagePosition: 'center 48%',
     note: 'For independent tailors and studios',
-    imageCredit: 'Photo: Orce Wiki · CC BY-SA 4.0',
-    imageCreditUrl: 'https://commons.wikimedia.org/wiki/File:Hand_sewing_machine_-_Macedonian_tailoring_craft.jpg',
   },
   {
     eyebrow: 'The details make the design',
     title: 'Find fabric worth',
     highlight: 'creating for.',
     description: 'Explore distinctive textiles and meet trusted fabric sellers who help bring your next one-of-a-kind look to life.',
-    image: '/assets/landing-textiles.jpg',
+    image: 'https://sanimgcdn.com/u/5f8142eba2a8a388d334af8a7c399c9f.jpg',
     imagePosition: 'center 55%',
     note: 'Discover textiles from independent sellers',
   },
+];
+
+const buildCarouselSlides = (promotedSellers: User[], promotedPosts: ClothPost[]): LandingSlide[] => [
+  ...baseSlides,
+  ...promotedSellers.flatMap(seller => {
+    const sellerPosts = promotedPosts.filter(post => post.authorId === seller.id);
+    const selectedPost = sellerPosts[Math.floor(Math.random() * sellerPosts.length)];
+    const postImages = selectedPost
+      ? [...(selectedPost.imageAssets || []).map(asset => asset.url), selectedPost.imageUrl].filter(Boolean)
+      : [];
+    const image = postImages.length > 0
+      ? postImages[Math.floor(Math.random() * postImages.length)]
+      : seller.avatarUrl;
+    if (!image) return [];
+
+    const sellerName = seller.shopName || seller.name;
+    const isFabricSeller = seller.role === 'fabric_seller';
+    return [{
+      eyebrow: isFabricSeller ? 'Featured fabric seller' : 'Featured tailor',
+      title: 'Meet the maker',
+      highlight: `${sellerName}.`,
+      description: seller.bio || (isFabricSeller
+        ? 'Discover distinctive fabrics from an independent merchant.'
+        : 'Explore the work of an independent tailor and fashion specialist.'),
+      image,
+      imagePosition: 'center',
+      note: seller.location?.city || seller.location?.state || 'Featured on Fabsattire',
+    }];
+  }),
 ];
 
 const offerings = [
@@ -79,7 +109,9 @@ const offerings = [
   },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate, isDarkMode, promotedTailors, promotedPosts, onSelectSeller }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate, isDarkMode, promotedTailors, promotedSellers, promotedPosts, onSelectSeller }) => {
+  const promotedContentKey = `${promotedSellers.map(seller => seller.id).sort().join(',')}|${promotedPosts.map(post => post.id).sort().join(',')}`;
+  const [slides, setSlides] = useState(() => buildCarouselSlides(promotedSellers, promotedPosts));
   const [activeSlide, setActiveSlide] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [isPressed, setIsPressed] = useState(false);
@@ -89,6 +121,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
   );
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const offeringsRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setSlides(buildCarouselSlides(promotedSellers, promotedPosts));
+    setActiveSlide(0);
+  }, [promotedContentKey]);
 
   const showSlide = (index: number) => {
     setActiveSlide((index + slides.length) % slides.length);
@@ -160,6 +197,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
   };
 
   const slide = slides[activeSlide];
+  const firstVisibleSlideIndex = Math.max(0, Math.min(activeSlide - 2, slides.length - 5));
+  const visibleSlideIndexes = slides.slice(firstVisibleSlideIndex, firstVisibleSlideIndex + 5)
+    .map((_, index) => firstVisibleSlideIndex + index);
 
   return (
     <div className={`landing-page ${isDarkMode ? 'landing-page-dark' : 'landing-page-light'}`}>
@@ -180,7 +220,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
           {slides.map((item, index) => (
             <div
               className={`landing-hero-image ${index === activeSlide ? 'is-active' : ''}`}
-              key={item.image}
+              key={`${item.image}-${index}`}
             >
               {(index === activeSlide || index === (activeSlide + 1) % slides.length) && (
                 <img
@@ -229,14 +269,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
 
         <div className="landing-hero-footer">
           <div className="landing-carousel-controls" role="group" aria-label="Carousel position">
-            <span className="landing-slide-count"><strong>0{activeSlide + 1}</strong><span />0{slides.length}</span>
+            <span className="landing-slide-count"><strong>{String(activeSlide + 1).padStart(2, '0')}</strong><span />{String(slides.length).padStart(2, '0')}</span>
             <div className="landing-slide-dots" role="group" aria-label="Choose a featured story">
-              {slides.map((item, index) => (
+              {visibleSlideIndexes.map(index => (
                 <button
                   type="button"
-                  key={item.eyebrow}
+                  key={`${slides[index].eyebrow}-${index}`}
                   className={index === activeSlide ? 'is-active' : ''}
-                  aria-label={`Show story ${index + 1}: ${item.eyebrow}`}
+                  aria-label={`Show story ${index + 1}: ${slides[index].eyebrow}`}
                   aria-pressed={index === activeSlide}
                   onClick={() => showSlide(index)}
                 />
