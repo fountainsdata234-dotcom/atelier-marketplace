@@ -1,4 +1,15 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
+
 export const FABSATTIRE_WHATSAPP_NUMBER = '+2348029772375';
+
+export const normalizeWhatsAppNumber = (phone: string): string | undefined => {
+  const trimmedPhone = phone.trim();
+  const internationalPhone = trimmedPhone.startsWith('00')
+    ? `+${trimmedPhone.slice(2)}`
+    : trimmedPhone;
+  const parsedPhone = parsePhoneNumberFromString(internationalPhone);
+  return parsedPhone?.isValid() ? parsedPhone.number : undefined;
+};
 
 export const getMerchantWhatsAppNumber = (
   profile: { whatsappNumber?: string; phone?: string } | null | undefined,

@@ -228,11 +228,15 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   const [similarListingsRetry, setSimilarListingsRetry] = useState(0);
   const [publicCollections, setPublicCollections] = useState<SellerCollection[]>([]);
   const [styleReferencePage, setStyleReferencePage] = useState<MarketplaceStyleReferencePage | null>(null);
+  const styleReferencePageRef = useRef(styleReferencePage);
+  styleReferencePageRef.current = styleReferencePage;
   const [styleReferenceLoading, setStyleReferenceLoading] = useState(true);
   const [styleReferenceLoadingMore, setStyleReferenceLoadingMore] = useState(false);
   const [styleReferenceError, setStyleReferenceError] = useState<string | null>(null);
   const [showAllStyleReferences, setShowAllStyleReferences] = useState(false);
   const [styleReferenceRetry, setStyleReferenceRetry] = useState(0);
+  const deepLinkLoadReferenceId = useRef<string | null>(null);
+  const targetStyleReferenceId = new URLSearchParams(window.location.search).get('inspiration');
   const [showAllCollections, setShowAllCollections] = useState(false);
   const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
   const [downloadMessage, setDownloadMessage] = useState<{ listingId: string; message: string } | null>(null);
@@ -375,6 +379,63 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
       .finally(() => { if (active) setStyleReferenceLoading(false); });
     return () => { active = false; };
   }, [styleReferenceRetry]);
+
+  useEffect(() => {
+    if (!targetStyleReferenceId) return;
+    setShowAllStyleReferences(true);
+    const currentPage = styleReferencePageRef.current;
+    if (styleReferenceLoading || !currentPage) return;
+    if (currentPage.items.some(item => item.id === targetStyleReferenceId)) return;
+    if (deepLinkLoadReferenceId.current === targetStyleReferenceId) return;
+
+    if (!currentPage.hasMore) {
+      setStyleReferenceError('This inspiration post is no longer available.');
+      return;
+    }
+
+    deepLinkLoadReferenceId.current = targetStyleReferenceId;
+    setStyleReferenceLoadingMore(true);
+    setStyleReferenceError(null);
+    const findLinkedReference = async () => {
+      try {
+        let page = currentPage;
+        while (
+          new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId
+          && page.hasMore
+          && !page.items.some(item => item.id === targetStyleReferenceId)
+        ) {
+          const nextPage = await api.getMarketplaceStyleReferences(Number(page.nextCursor), 15);
+          page = {
+            items: [...page.items, ...nextPage.items.filter(item => !page.items.some(existing => existing.id === item.id))],
+            nextCursor: nextPage.nextCursor,
+            hasMore: nextPage.hasMore,
+          };
+          if (new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId) {
+            setStyleReferencePage(page);
+          }
+        }
+        if (
+          new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId
+          && !page.items.some(item => item.id === targetStyleReferenceId)
+        ) {
+          setStyleReferenceError('This inspiration post is no longer available.');
+        }
+      } catch (error) {
+        if (new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId) {
+          console.warn('Linked style inspiration could not be loaded.', error);
+          setStyleReferenceError(safeCustomerErrorMessage(error, 'The linked style inspiration could not be loaded.'));
+        }
+      } finally {
+        if (new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId) {
+          setStyleReferenceLoadingMore(false);
+        }
+        if (deepLinkLoadReferenceId.current === targetStyleReferenceId) {
+          deepLinkLoadReferenceId.current = null;
+        }
+      }
+    };
+    void findLinkedReference();
+  }, [styleReferenceLoading, styleReferenceRetry, targetStyleReferenceId]);
 
   const loadMoreStyleReferences = async () => {
     const cursor = styleReferencePage?.nextCursor;
@@ -1397,6 +1458,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
           isLoadingMore={styleReferenceLoadingMore}
           error={styleReferenceError}
           isOpen={showAllStyleReferences}
+          targetReferenceId={targetStyleReferenceId}
           onLoadMore={() => void loadMoreStyleReferences()}
           onRetry={() => setStyleReferenceRetry(retry => retry + 1)}
           onOpen={() => setShowAllStyleReferences(true)}
