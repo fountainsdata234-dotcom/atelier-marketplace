@@ -289,12 +289,14 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
   );
   const panelClass = isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm';
   const highlightedReferenceId = useRef<string | null>(null);
+  const closeGalleryRef = useRef(onClose);
+  closeGalleryRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
     const previousOverflow = document.body.style.overflow;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') closeGalleryRef.current();
     };
     document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', closeOnEscape);
@@ -302,23 +304,35 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', closeOnEscape);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || !targetReferenceId) return;
     const target = document.getElementById(`style-reference-${targetReferenceId}`);
     if (!target || highlightedReferenceId.current === targetReferenceId) return;
 
+    const scrollContainer = target.closest<HTMLElement>('[data-style-references-dialog]');
+    if (!scrollContainer) return;
+
     const image = target.querySelector('.style-reference-image');
     const imageBounds = image?.getBoundingClientRect();
-    const headerBounds = document.querySelector('[data-style-references-header]')?.getBoundingClientRect();
-    const visibleTop = Math.max(0, headerBounds?.bottom || 0);
+    const containerBounds = scrollContainer.getBoundingClientRect();
+    const headerBounds = scrollContainer.querySelector('[data-style-references-header]')?.getBoundingClientRect();
+    const visibleTop = Math.max(containerBounds.top, headerBounds?.bottom ?? containerBounds.top);
     const imageIsVisible = imageBounds
       && imageBounds.bottom > visibleTop
-      && imageBounds.top < window.innerHeight
-      && imageBounds.right > 0
-      && imageBounds.left < window.innerWidth;
-    if (!imageIsVisible) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      && imageBounds.top < containerBounds.bottom
+      && imageBounds.right > containerBounds.left
+      && imageBounds.left < containerBounds.right;
+    if (!imageIsVisible) {
+      const targetBounds = target.getBoundingClientRect();
+      const targetCenter = (targetBounds.top + targetBounds.bottom) / 2;
+      const visibleCenter = (visibleTop + containerBounds.bottom) / 2;
+      scrollContainer.scrollTo({
+        top: Math.max(0, scrollContainer.scrollTop + targetCenter - visibleCenter),
+        behavior: 'smooth',
+      });
+    }
     highlightedReferenceId.current = targetReferenceId;
     target.classList.remove('style-reference-highlight');
     void target.offsetWidth;
@@ -371,7 +385,7 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
       </section>
 
       {isOpen && (
-        <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/75 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="all-style-references-heading" onClick={onClose}>
+        <div data-style-references-dialog className="fixed inset-0 z-[90] overflow-y-auto bg-black/75 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="all-style-references-heading" onClick={onClose}>
           <div className={`mx-auto min-h-full max-w-7xl rounded-2xl border p-4 sm:p-6 ${panelClass}`} onClick={event => event.stopPropagation()}>
             <div data-style-references-header className={`sticky top-0 z-20 -mx-4 -mt-4 mb-5 flex items-center justify-between gap-3 border-b px-4 py-3 backdrop-blur sm:-mx-6 sm:-mt-6 sm:px-6 ${
               isDarkMode ? 'border-neutral-800 bg-[#121316]/95' : 'border-neutral-200 bg-white/95'
@@ -405,7 +419,7 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
               <div className="mt-6 flex justify-center">
                 <button type="button" onClick={onLoadMore} disabled={isLoadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-bold text-neutral-950 disabled:opacity-60">
                   {isLoadingMore && <LoaderCircle className="h-4 w-4 animate-spin" />}
-                  {isLoadingMore ? 'Loading references' : 'Load 15 more'}
+                  {isLoadingMore ? 'Loading references' : 'Load more'}
                 </button>
               </div>
             )}

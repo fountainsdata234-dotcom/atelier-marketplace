@@ -1730,7 +1730,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-4 text-xs font-semibold disabled:opacity-50 ${isDarkMode ? 'border-neutral-700 text-neutral-200 hover:border-amber-400' : 'border-neutral-300 text-neutral-700 hover:border-amber-500'}`}
               >
                 {adminStyleReferencesLoadingMore && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-                {adminStyleReferencesLoadingMore ? 'Loading more' : 'Load 15 more'}
+                {adminStyleReferencesLoadingMore ? 'Loading more' : 'Load more'}
               </button>
             </div>
           )}
