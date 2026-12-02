@@ -130,12 +130,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ currentUser, isDarkMod
   };
 
   const uploadAvatar = async (file: File | undefined) => {
-    const userId = await getAuthUserId();
-    if (!file || !userId) return;
+    if (!file) return;
+    const supportedAvatarTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (file.type && !supportedAvatarTypes.includes(file.type.toLowerCase())) {
+      setStatus('Choose a JPEG, PNG, WebP, or GIF image for your profile picture.');
+      return;
+    }
     setIsUploadingAvatar(true);
     setAvatarUploadProgress(0);
     setStatus(null);
     try {
+      const userId = await getAuthUserId();
+      if (!userId) throw new Error('Sign in again before uploading a profile picture.');
       const uploadedUrl = await uploadUserImage(file, userId, 'profiles', `avatar-${Date.now()}.jpg`, false, setAvatarUploadProgress);
       setAvatarUrl(uploadedUrl);
       setAvatarImageFailed(false);
@@ -180,7 +186,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ currentUser, isDarkMod
       setStatus('Name and handle are required.');
       return;
     }
-    const identityError = validatePublicIdentity(updates.name, updates.handle);
+    const identityError = currentUser.role === 'admin' ? null : validatePublicIdentity(updates.name, updates.handle);
     if (identityError) {
       setStatus(identityError);
       return;
@@ -190,8 +196,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ currentUser, isDarkMod
       const synced = storageService.updateUser(currentUser.id, { ...updates, ...(saved || {}) });
       if (synced) window.dispatchEvent(new CustomEvent('atelier_auth_changed', { detail: synced }));
       setStatus('Profile saved successfully.');
-    } catch {
-      setStatus('Saved on this device. It will sync when you reconnect.');
+    } catch (error) {
+      setStatus(safeCustomerErrorMessage(error, "We couldn't save your profile. Please try again."));
     }
   };
 
@@ -231,7 +237,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ currentUser, isDarkMod
                 onDrop={event => { event.preventDefault(); void uploadAvatar(event.dataTransfer.files?.[0]); }}
               >
                 <Camera className="h-4 w-4" />
-                <input type="file" accept="image/*" onChange={handleAvatarChange} disabled={isUploadingAvatar} className="hidden" />
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleAvatarChange} disabled={isUploadingAvatar} className="hidden" />
               </label>
             </div>
             {isUploadingAvatar && <div className="mt-2 text-[10px] text-amber-400">{avatarUploadProgress}% uploaded</div>}
