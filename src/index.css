@@ -1404,11 +1404,11 @@
 .style-reference-highlight {
   position: relative;
   z-index: 1;
-  animation: style-reference-card-highlight 750ms ease-in-out 3;
+  animation: style-reference-card-highlight 1.4s ease-in-out 3;
 }
 
 .style-reference-highlight .style-reference-image {
-  animation: style-reference-image-highlight 750ms ease-in-out 3;
+  animation: style-reference-image-highlight 1.4s ease-in-out 3;
 }
 
 @keyframes style-reference-card-highlight {
