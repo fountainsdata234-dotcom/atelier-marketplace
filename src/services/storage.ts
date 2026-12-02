@@ -462,8 +462,8 @@ export const storageService = {
       this.setCurrentUser(users[index]);
     }
 
-    // If tailor details like name, avatar, or promoted status changed, update their posts author info
-    if (updates.name || updates.avatarUrl || updates.handle || updates.isPromoted !== undefined) {
+    // Keep saved listings aligned with the merchant's current public profile details.
+    if (updates.name || updates.avatarUrl || updates.handle || updates.isPromoted !== undefined || updates.whatsappNumber !== undefined) {
       const posts = this.getPosts();
       let changed = false;
       const updatedPosts = posts.map(p => {
@@ -474,6 +474,7 @@ export const storageService = {
             authorName: updates.name || p.authorName,
             authorAvatar: updates.avatarUrl !== undefined ? updates.avatarUrl : p.authorAvatar,
             authorHandle: updates.handle || p.authorHandle,
+            authorWhatsapp: updates.whatsappNumber !== undefined ? updates.whatsappNumber : p.authorWhatsapp,
             isPromoted: updates.isPromoted !== undefined ? updates.isPromoted : p.isPromoted
           };
         }

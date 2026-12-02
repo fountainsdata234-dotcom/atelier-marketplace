@@ -30,7 +30,7 @@ import { SellerProfilePage } from './components/SellerProfilePage';
 import { LuminaFloatingShortcut } from './components/LuminaFloatingShortcut';
 import { api } from './services/api';
 import { buildPostShareUrl, buildSellerShareUrl, getHandleSlug } from './utils/profile';
-import { buildWhatsAppUrl } from './utils/whatsapp';
+import { buildWhatsAppUrl, getMerchantWhatsAppNumber } from './utils/whatsapp';
 import { animateActionFeedback } from './utils/actionFeedback';
 import { getPathForView, resolveAppView } from './utils/navigation';
 
@@ -1134,7 +1134,7 @@ export default function App() {
   const handleContactSeller = (post: ClothPost) => {
     const seller = users.find(user => user.id === post.authorId);
     const contactUrl = buildWhatsAppUrl(
-      post.authorWhatsapp || seller?.whatsappNumber || seller?.phone,
+      getMerchantWhatsAppNumber(seller, post.authorWhatsapp),
       `Hello ${post.authorName}, I saw "${post.title}" on FABSATTIRE and would like to discuss it.\n\nView this listing: ${buildPostShareUrl(window.location.origin, post.authorHandle, post.id)}`,
     );
     if (!contactUrl) return;

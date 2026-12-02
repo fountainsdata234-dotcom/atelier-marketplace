@@ -20,6 +20,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ currentUser, isDarkMod
     name: currentUser.name,
     handle: currentUser.handle,
     phone: currentUser.phone,
+    whatsappNumber: currentUser.whatsappNumber || '',
     bio: currentUser.bio || '',
     businessAddress: currentUser.location.businessAddress || '',
   });
@@ -179,6 +180,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ currentUser, isDarkMod
       name: form.name.trim(),
       handle: form.handle.trim(),
       phone: form.phone.trim(),
+      whatsappNumber: form.whatsappNumber.trim(),
       bio: form.bio.trim(),
       location: { ...currentUser.location, businessAddress: form.businessAddress.trim() },
     };
@@ -270,6 +272,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ currentUser, isDarkMod
           <label className="text-xs font-semibold">Full name<input value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} className="mt-1.5 w-full rounded-xl border border-neutral-700 bg-neutral-900/40 px-3 py-2.5 text-sm" /></label>
           <label className="text-xs font-semibold">Handle<input value={form.handle} onChange={event => setForm({ ...form, handle: event.target.value })} className="mt-1.5 w-full rounded-xl border border-neutral-700 bg-neutral-900/40 px-3 py-2.5 text-sm" /></label>
           <label className="text-xs font-semibold">Phone<input value={form.phone} onChange={event => setForm({ ...form, phone: event.target.value })} className="mt-1.5 w-full rounded-xl border border-neutral-700 bg-neutral-900/40 px-3 py-2.5 text-sm" /></label>
+          {(currentUser.role === 'tailor' || currentUser.role === 'fabric_seller') && (
+            <label className="text-xs font-semibold">
+              WhatsApp number
+              <input
+                type="tel"
+                value={form.whatsappNumber}
+                onChange={event => setForm({ ...form, whatsappNumber: event.target.value })}
+                maxLength={40}
+                autoComplete="tel"
+                placeholder="Include country code, e.g. +234..."
+                className="mt-1.5 w-full rounded-xl border border-neutral-700 bg-neutral-900/40 px-3 py-2.5 text-sm"
+              />
+              <span className="mt-1 block text-[10px] font-normal text-neutral-500">This number will be used for WhatsApp contact buttons on your profile and existing posts.</span>
+            </label>
+          )}
           <label className="text-xs font-semibold sm:col-span-2">Bio<textarea rows={4} value={form.bio} onChange={event => setForm({ ...form, bio: event.target.value })} className="mt-1.5 w-full resize-y rounded-xl border border-neutral-700 bg-neutral-900/40 px-3 py-2.5 text-sm" /></label>
           {(currentUser.role === 'tailor' || currentUser.role === 'fabric_seller') && (
             <label className="text-xs font-semibold sm:col-span-2">

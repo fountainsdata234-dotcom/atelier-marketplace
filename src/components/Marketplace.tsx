@@ -10,7 +10,7 @@ import { buildPostShareUrl, getProfileInitials, getRoleLabel } from '../utils/pr
 import { matchesLocationFilter } from '../utils/artisanFilters';
 import { rankMarketplaceListingPages } from '../utils/marketplaceRanking';
 import { getMarketplaceSearchRelevance, parseMarketplaceSearch } from '../utils/marketplaceSearch';
-import { buildWhatsAppUrl } from '../utils/whatsapp';
+import { buildWhatsAppUrl, getMerchantWhatsAppNumber } from '../utils/whatsapp';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
 import { animateActionFeedback } from '../utils/actionFeedback';
 import { SearchableLocationField } from './SearchableLocationField';
@@ -432,7 +432,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
         authorName: author?.shopName || author?.name || post.authorName || 'Atelier Member',
         authorHandle: author?.handle || post.authorHandle || '@atelier_member',
         authorAvatar: author?.avatarUrl || post.authorAvatar,
-        authorWhatsapp: author?.whatsappNumber || post.authorWhatsapp || author?.phone || '',
+        authorWhatsapp: getMerchantWhatsAppNumber(author, post.authorWhatsapp) || '',
         authorLocation: author?.location || post.authorLocation || { country: '', state: '', city: '' },
         isPromoted: author?.isPromoted || post.isPromoted,
         tags: Array.isArray(post.tags) ? post.tags : [],
@@ -1270,7 +1270,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
     const seller = userById.get(post.authorId);
     const sellerName = seller?.shopName || seller?.name || post.authorName || 'the merchant';
     return buildWhatsAppUrl(
-      post.authorWhatsapp || seller?.whatsappNumber || seller?.phone,
+      getMerchantWhatsAppNumber(seller, post.authorWhatsapp),
       `Hello ${sellerName}, I saw "${post.title}" on FABSATTIRE and would like to discuss it.\n\nView this listing: ${buildPostShareUrl(window.location.origin, post.authorHandle, post.id)}`,
     );
   };
