@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { applyShareMetadata, getShareMetadataRequest } from './shareMetadata';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import middleware, { applyShareMetadata, getShareMetadataRequest } from './middleware';
 
 const referenceId = 'c3cb35e5-2d13-4e48-a7be-f8b8b31e25e0';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('style inspiration share links', () => {
   it('resolves clean and legacy links to the public metadata endpoint', () => {
@@ -46,5 +50,50 @@ describe('style inspiration share links', () => {
     expect(updatedHtml).toContain(`<meta property="og:image" content="${imageUrl}">`);
     expect(updatedHtml).toContain(`<meta name="twitter:image" content="${imageUrl}">`);
     expect(updatedHtml).toContain(`href="https://www.fabsattire.com/inspiration/${referenceId}"`);
+  });
+
+  it('serves the home page and image-specific metadata to social crawlers', async () => {
+    const imageUrl = 'https://res.cloudinary.com/fabsattire/image/upload/style-inspiration.jpg';
+    const html = [
+      '<title>Fabsattire</title>',
+      '<meta name="description" content="Default description">',
+      '<meta property="og:title" content="Default title">',
+      '<meta property="og:description" content="Default description">',
+      '<meta property="og:url" content="https://www.fabsattire.com/">',
+      '<meta property="og:image" content="https://example.com/default.jpg">',
+      '<meta property="og:image:secure_url" content="https://example.com/default.jpg">',
+      '<meta property="og:image:alt" content="Default image">',
+      '<meta property="og:image:type" content="image/jpeg">',
+      '<meta name="twitter:title" content="Default title">',
+      '<meta name="twitter:description" content="Default description">',
+      '<meta name="twitter:image" content="https://example.com/default.jpg">',
+      '<meta name="twitter:image:alt" content="Default image">',
+      '<link rel="canonical" href="https://www.fabsattire.com/">',
+    ].join('');
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/public/share/style-references/')) {
+        return new Response(JSON.stringify({
+          title: 'Style inspiration | Fabsattire',
+          description: 'Explore this style inspiration on Fabsattire.',
+          imageUrl,
+          imageAlt: 'Fashion style inspiration',
+          imageType: 'image/jpeg',
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(html, { headers: { 'Content-Type': 'text/html' } });
+    }));
+
+    const homeResponse = await middleware(new Request('https://www.fabsattire.com/', {
+      headers: { Accept: 'text/html' },
+    }));
+    const response = await middleware(new Request(`https://www.fabsattire.com/inspiration/${referenceId}`, {
+      headers: { Accept: '*/*' },
+    }));
+    const responseHtml = await response.text();
+
+    expect(homeResponse.status).toBe(200);
+    expect(response.status).toBe(200);
+    expect(responseHtml).toContain(`<meta property="og:image" content="${imageUrl}">`);
+    expect(responseHtml).toContain(`<meta name="twitter:image" content="${imageUrl}">`);
   });
 });
