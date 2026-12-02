@@ -455,6 +455,7 @@ export default function App() {
   const [socialShareHandle, setSocialShareHandle] = useState('');
   const [socialShareName, setSocialShareName] = useState('');
   const [socialShareUrl, setSocialShareUrl] = useState('');
+  const [socialShareType, setSocialShareType] = useState<'profile' | 'post'>('profile');
 
   // Save Picture / Full-Res Modal
   const [savePictureOpen, setSavePictureOpen] = useState(false);
@@ -1175,6 +1176,7 @@ export default function App() {
 
   // Trigger Social Share Modal
   const handleShareTailorProfile = (tailor: User) => {
+    setSocialShareType('profile');
     setSocialShareHandle(tailor.handle);
     setSocialShareName(tailor.name);
     setSharedPostId(null);
@@ -1211,13 +1213,14 @@ export default function App() {
     }
   };
 
-  const sharedProfileUrl = socialShareUrl || (socialShareHandle
+  const sharedShareUrl = socialShareUrl || (socialShareHandle
     ? buildSellerShareUrl(window.location.origin, socialShareHandle)
     : window.location.origin);
 
   const handleSharePost = (post: ClothPost) => {
     storageService.recordDiscoveryEvent(post.id, 'SHARE', currentUser?.id);
     storageService.recordRecommendationEvent(post.id, 'SHARE', storageService.getRecommendationScope(currentUser?.id), post);
+    setSocialShareType('post');
     setSocialShareHandle(post.authorHandle);
     setSocialShareName(`${post.title} by ${post.authorName}`);
     setSocialShareUrl(buildPostShareUrl(window.location.origin, post.authorHandle, post.id));
@@ -1462,6 +1465,7 @@ export default function App() {
                 promoPlans={promoPlans}
                 onOpenImage={(src, alt) => openImageViewer(src, alt, true)}
                 onOpenSocialShare={(handle, name) => {
+                  setSocialShareType('profile');
                   setSocialShareHandle(handle);
                   setSocialShareName(name);
                   setSocialShareUrl(buildSellerShareUrl(window.location.origin, handle));
@@ -1645,10 +1649,11 @@ export default function App() {
       <SocialShareModal
         isOpen={socialShareOpen}
         onClose={() => setSocialShareOpen(false)}
+        shareType={socialShareType}
         handle={socialShareHandle}
         name={socialShareName}
         isDarkMode={isDarkMode}
-        profileUrl={sharedProfileUrl}
+        shareUrl={sharedShareUrl}
       />
 
       {/* 10. Save High-Res Picture Modal */}
