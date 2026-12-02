@@ -111,8 +111,7 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
       return;
     }
 
-    const inspirationUrl = new URL('/marketplace', window.location.origin);
-    inspirationUrl.searchParams.set('inspiration', reference.id);
+    const inspirationUrl = new URL(`/inspiration/${encodeURIComponent(reference.id)}`, window.location.origin);
     const message = `Hi! I found this style on Fabsattire. Can you make something like it?\n${inspirationUrl.toString()}`;
     const whatsappUrl = buildWhatsAppUrl(phone, message);
     if (!whatsappUrl) {
@@ -140,7 +139,7 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
           src={reference.imageUrl}
           alt="Fashion style or material inspiration"
           loading="lazy"
-          className="h-full w-full object-contain"
+          className="style-reference-image h-full w-full object-contain"
         />
       </div>
       <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
@@ -289,6 +288,7 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
     [users],
   );
   const panelClass = isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm';
+  const highlightedReferenceId = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -307,9 +307,19 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
   useEffect(() => {
     if (!isOpen || !targetReferenceId) return;
     const target = document.getElementById(`style-reference-${targetReferenceId}`);
-    if (!target) return;
+    if (!target || highlightedReferenceId.current === targetReferenceId) return;
 
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const image = target.querySelector('.style-reference-image');
+    const imageBounds = image?.getBoundingClientRect();
+    const headerBounds = document.querySelector('[data-style-references-header]')?.getBoundingClientRect();
+    const visibleTop = Math.max(0, headerBounds?.bottom || 0);
+    const imageIsVisible = imageBounds
+      && imageBounds.bottom > visibleTop
+      && imageBounds.top < window.innerHeight
+      && imageBounds.right > 0
+      && imageBounds.left < window.innerWidth;
+    if (!imageIsVisible) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    highlightedReferenceId.current = targetReferenceId;
     target.classList.remove('style-reference-highlight');
     void target.offsetWidth;
     target.classList.add('style-reference-highlight');
@@ -363,7 +373,7 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
       {isOpen && (
         <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/75 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="all-style-references-heading" onClick={onClose}>
           <div className={`mx-auto min-h-full max-w-7xl rounded-2xl border p-4 sm:p-6 ${panelClass}`} onClick={event => event.stopPropagation()}>
-            <div className={`sticky top-0 z-20 -mx-4 -mt-4 mb-5 flex items-center justify-between gap-3 border-b px-4 py-3 backdrop-blur sm:-mx-6 sm:-mt-6 sm:px-6 ${
+            <div data-style-references-header className={`sticky top-0 z-20 -mx-4 -mt-4 mb-5 flex items-center justify-between gap-3 border-b px-4 py-3 backdrop-blur sm:-mx-6 sm:-mt-6 sm:px-6 ${
               isDarkMode ? 'border-neutral-800 bg-[#121316]/95' : 'border-neutral-200 bg-white/95'
             }`}>
               <div className="flex min-w-0 items-center gap-3">

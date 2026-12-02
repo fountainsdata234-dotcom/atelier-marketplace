@@ -59,6 +59,10 @@ const TREND_CATEGORY_LABELS: Partial<Record<MarketplaceTrendCategory, string>> =
 
 const DISCOVERY_POST_THRESHOLD = 6;
 
+const getTargetStyleReferenceId = () => new URLSearchParams(window.location.search).get('inspiration')
+  || window.location.pathname.match(/^\/inspiration\/([^/]+)$/i)?.[1]
+  || null;
+
 const DISCOVERY_CATEGORIES: Array<{ title: string; keywords: string[] }> = [
   { title: 'Bridal Wear', keywords: ['bridal', 'bride', 'wedding', 'white wedding'] },
   { title: 'Office Wear', keywords: ['office', 'corporate', 'workwear', 'business wear'] },
@@ -236,7 +240,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   const [showAllStyleReferences, setShowAllStyleReferences] = useState(false);
   const [styleReferenceRetry, setStyleReferenceRetry] = useState(0);
   const deepLinkLoadReferenceId = useRef<string | null>(null);
-  const targetStyleReferenceId = new URLSearchParams(window.location.search).get('inspiration');
+  const targetStyleReferenceId = getTargetStyleReferenceId();
   const [showAllCollections, setShowAllCollections] = useState(false);
   const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
   const [downloadMessage, setDownloadMessage] = useState<{ listingId: string; message: string } | null>(null);
@@ -400,7 +404,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
       try {
         let page = currentPage;
         while (
-          new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId
+          getTargetStyleReferenceId() === targetStyleReferenceId
           && page.hasMore
           && !page.items.some(item => item.id === targetStyleReferenceId)
         ) {
@@ -410,23 +414,23 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
             nextCursor: nextPage.nextCursor,
             hasMore: nextPage.hasMore,
           };
-          if (new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId) {
+          if (getTargetStyleReferenceId() === targetStyleReferenceId) {
             setStyleReferencePage(page);
           }
         }
         if (
-          new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId
+          getTargetStyleReferenceId() === targetStyleReferenceId
           && !page.items.some(item => item.id === targetStyleReferenceId)
         ) {
           setStyleReferenceError('This inspiration post is no longer available.');
         }
       } catch (error) {
-        if (new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId) {
+        if (getTargetStyleReferenceId() === targetStyleReferenceId) {
           console.warn('Linked style inspiration could not be loaded.', error);
           setStyleReferenceError(safeCustomerErrorMessage(error, 'The linked style inspiration could not be loaded.'));
         }
       } finally {
-        if (new URLSearchParams(window.location.search).get('inspiration') === targetStyleReferenceId) {
+        if (getTargetStyleReferenceId() === targetStyleReferenceId) {
           setStyleReferenceLoadingMore(false);
         }
         if (deepLinkLoadReferenceId.current === targetStyleReferenceId) {
