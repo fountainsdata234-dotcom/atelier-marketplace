@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AtSign, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, MapPin, Smartphone } from 'lucide-react';
-import { User, ClothPost, UserRole } from '../types';
+import { User, UserRole } from '../types';
 import './LandingPage.css';
 
 interface LandingPageProps {
@@ -8,12 +8,10 @@ interface LandingPageProps {
   onNavigate: (view: string) => void;
   isDarkMode: boolean;
   promotedTailors: User[];
-  promotedSellers: User[];
-  promotedPosts: ClothPost[];
   onSelectSeller: (seller: User) => void;
 }
 
-type LandingSlide = { eyebrow: string; title: string; highlight: string; description: string; image: string; imagePosition: string; note: string; imageCredit?: string; imageCreditUrl?: string };
+type LandingSlide = { eyebrow: string; title: string; highlight: string; description: string; image: string; imagePosition: string; note: string };
 
 const baseSlides: LandingSlide[] = [
   {
@@ -21,7 +19,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Wear something',
     highlight: 'made for you.',
     description: 'Meet skilled tailors who turn your ideas, your measurements, and your favourite fabric into a fit that feels unmistakably yours.',
-    image: 'https://sanimgcdn.com/u/1bbfd25c075475ab1334991284af7c22.jpg',
+    image: 'https://sanimgcdn.com/u/57281db9bf9dcfc76f274d1bf0eaf5b6.png',
     imagePosition: 'center 52%',
     note: 'A better fit begins with a conversation',
   },
@@ -30,7 +28,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Your craft deserves',
     highlight: 'to be seen.',
     description: 'Build your studio’s presence, share the details behind your work, and find people who value the skill in every stitch.',
-    image: 'https://sanimgcdn.com/u/addf8a2bb7f2d8be4acc54f375482105.jpg',
+    image: 'https://sanimgcdn.com/u/36802e9ec310330f6867f3a5171a1819.png',
     imagePosition: 'center 48%',
     note: 'For independent tailors and studios',
   },
@@ -39,39 +37,19 @@ const baseSlides: LandingSlide[] = [
     title: 'Find fabric worth',
     highlight: 'creating for.',
     description: 'Explore distinctive textiles and meet trusted fabric sellers who help bring your next one-of-a-kind look to life.',
-    image: 'https://sanimgcdn.com/u/5f8142eba2a8a388d334af8a7c399c9f.jpg',
+    image: 'https://sanimgcdn.com/u/8d2388706f51df09ec602ebaa56da4b4.png',
     imagePosition: 'center 55%',
     note: 'Discover textiles from independent sellers',
   },
-];
-
-const buildCarouselSlides = (promotedSellers: User[], promotedPosts: ClothPost[]): LandingSlide[] => [
-  ...baseSlides,
-  ...promotedSellers.flatMap(seller => {
-    const sellerPosts = promotedPosts.filter(post => post.authorId === seller.id);
-    const selectedPost = sellerPosts[Math.floor(Math.random() * sellerPosts.length)];
-    const postImages = selectedPost
-      ? [...(selectedPost.imageAssets || []).map(asset => asset.url), selectedPost.imageUrl].filter(Boolean)
-      : [];
-    const image = postImages.length > 0
-      ? postImages[Math.floor(Math.random() * postImages.length)]
-      : seller.avatarUrl;
-    if (!image) return [];
-
-    const sellerName = seller.shopName || seller.name;
-    const isFabricSeller = seller.role === 'fabric_seller';
-    return [{
-      eyebrow: isFabricSeller ? 'Featured fabric seller' : 'Featured tailor',
-      title: 'Meet the maker',
-      highlight: `${sellerName}.`,
-      description: seller.bio || (isFabricSeller
-        ? 'Discover distinctive fabrics from an independent merchant.'
-        : 'Explore the work of an independent tailor and fashion specialist.'),
-      image,
-      imagePosition: 'center',
-      note: seller.location?.city || seller.location?.state || 'Featured on Fabsattire',
-    }];
-  }),
+  {
+    eyebrow: 'Made by independent hands',
+    title: 'Find your next',
+    highlight: 'favourite piece.',
+    description: 'Explore distinctive looks and textiles from the makers who bring every detail to life.',
+    image: 'https://sanimgcdn.com/u/d45cdfd2a5d74cf0ff1343d9ef20ef0a.png',
+    imagePosition: 'center',
+    note: 'Discover the work of independent makers',
+  },
 ];
 
 const offerings = [
@@ -109,9 +87,8 @@ const offerings = [
   },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate, isDarkMode, promotedTailors, promotedSellers, promotedPosts, onSelectSeller }) => {
-  const promotedContentKey = `${promotedSellers.map(seller => seller.id).sort().join(',')}|${promotedPosts.map(post => post.id).sort().join(',')}`;
-  const [slides, setSlides] = useState(() => buildCarouselSlides(promotedSellers, promotedPosts));
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate, isDarkMode, promotedTailors, onSelectSeller }) => {
+  const slides = baseSlides;
   const [activeSlide, setActiveSlide] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [isPressed, setIsPressed] = useState(false);
@@ -121,11 +98,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
   );
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const offeringsRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    setSlides(buildCarouselSlides(promotedSellers, promotedPosts));
-    setActiveSlide(0);
-  }, [promotedContentKey]);
 
   const showSlide = (index: number) => {
     setActiveSlide((index + slides.length) % slides.length);
@@ -261,12 +233,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
           <span className="landing-note-rule" />
           <span>{slide.note}</span>
         </div>
-        {slide.imageCredit && slide.imageCreditUrl && (
-          <a className="landing-image-credit" href={slide.imageCreditUrl} target="_blank" rel="noreferrer">
-            {slide.imageCredit}
-          </a>
-        )}
-
         <div className="landing-hero-footer">
           <div className="landing-carousel-controls" role="group" aria-label="Carousel position">
             <span className="landing-slide-count"><strong>{String(activeSlide + 1).padStart(2, '0')}</strong><span />{String(slides.length).padStart(2, '0')}</span>
@@ -331,8 +297,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
           </div>
           <div className="landing-featured-list">
             {promotedTailors.map((tailor) => {
-              const project = promotedPosts.find(post => post.authorId === tailor.id && (post.imageUrl || post.imageAssets?.length));
-              const image = project?.imageUrl || project?.imageAssets?.[0]?.url || tailor.avatarUrl;
+              const image = tailor.avatarUrl;
               return (
                 <button
                   key={tailor.id}

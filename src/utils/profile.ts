@@ -16,7 +16,13 @@ export function getRoleLabel(role: UserRole): string {
 
 const RESERVED_IDENTITY_PATTERN = /(^|[\s_.-])(admin|administrator|owner|site owner|boss|super admin|super administrator|oba)([\s_.-]|$)/i;
 
-export function validatePublicIdentity(name: string, handle = '', shopName = ''): string | null {
+export function matchesReservedPublicIdentity(value: string, reservedIdentities: string[]): boolean {
+  const normalize = (identity: string) => identity.trim().replace(/^@/, '').toLocaleLowerCase().replace(/[\s_.-]+/g, ' ').trim();
+  const normalizedValue = normalize(value);
+  return Boolean(normalizedValue) && reservedIdentities.some(identity => normalize(identity) === normalizedValue);
+}
+
+export function validatePublicIdentity(name: string, handle = '', shopName = '', reservedIdentities: string[] = []): string | null {
   const values = [name, handle, shopName];
   if (values.some(value => RESERVED_IDENTITY_PATTERN.test(value))) {
     return 'Admin, OBA, owner, boss, and administrator names or handles are reserved for the site owner.';
@@ -30,11 +36,14 @@ export function validatePublicIdentity(name: string, handle = '', shopName = '')
   if (normalizedOwnerAlias.some(value => ownerAliases.includes(value))) {
     return 'The site owner’s name and handle are reserved.';
   }
+  if (values.some(value => matchesReservedPublicIdentity(value, reservedIdentities))) {
+    return 'The site administrator currently uses that name or handle.';
+  }
   return null;
 }
 
 export function getPublicUserName(user: { role?: UserRole; name?: string; shopName?: string }): string {
-  if (user.role === 'admin') return 'ADMIN';
+  if (user.role === 'admin') return user.name?.trim() || 'ADMIN';
   return user.name?.trim() || user.shopName?.trim() || 'Atelier Member';
 }
 
