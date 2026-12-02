@@ -1,17 +1,8 @@
 ﻿import { next } from '@vercel/functions';
+import { applyShareMetadata, getShareMetadataRequest, type ShareMetadata } from './shareMetadata';
 
 const NONCE_FETCH_HEADER = 'x-csp-nonce-fetch';
 const SHARE_METADATA_API_ORIGIN = 'https://atelier-marketplace.onrender.com';
-
-interface PostShareMetadata {
-  title: string;
-  description: string;
-  imageUrl: string;
-  imageAlt: string;
-  imageType?: string;
-  imageWidth?: number;
-  imageHeight?: number;
-}
 
 const buildCsp = (nonce: string) =>
   [
@@ -36,90 +27,19 @@ const buildCsp = (nonce: string) =>
 const injectNonce = (html: string, nonce: string) =>
   html.replace(/<(script|style|link)(\s|>)/gi, (_, tag: string, tail: string) => `<${tag} nonce="${nonce}"${tail}`);
 
-const escapeHtml = (value: string) => value
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
-  .replace(/'/g, '&#39;');
-
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-function replaceMetaContent(html: string, key: string, content: string): string {
-  const escapedKey = escapeRegExp(key);
-  const pattern = new RegExp(`<meta\\b(?=[^>]*\\b(?:property|name)=["']${escapedKey}["'])[^>]*>`, 'i');
-  return html.replace(pattern, tag => tag.replace(
-    /\bcontent=(["'])(.*?)\1/i,
-    (_match, quote: string) => `content=${quote}${escapeHtml(content)}${quote}`,
-  ));
-}
-
-function removeMetaTag(html: string, key: string): string {
-  const escapedKey = escapeRegExp(key);
-  const pattern = new RegExp(`<meta\\b(?=[^>]*\\b(?:property|name)=["']${escapedKey}["'])[^>]*>\\s*`, 'i');
-  return html.replace(pattern, '');
-}
-
-function applyPostShareMetadata(html: string, metadata: PostShareMetadata, canonicalUrl: string): string {
-  let imageUrl: URL;
-  try {
-    imageUrl = new URL(metadata.imageUrl);
-  } catch {
-    return html;
-  }
-  if (imageUrl.protocol !== 'https:') return html;
-
-  const safeTitle = escapeHtml(metadata.title);
-  let updated = html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${safeTitle}</title>`);
-  updated = replaceMetaContent(updated, 'description', metadata.description);
-  updated = replaceMetaContent(updated, 'og:title', metadata.title);
-  updated = replaceMetaContent(updated, 'og:description', metadata.description);
-  updated = replaceMetaContent(updated, 'og:url', canonicalUrl);
-  updated = replaceMetaContent(updated, 'og:image', imageUrl.href);
-  updated = replaceMetaContent(updated, 'og:image:secure_url', imageUrl.href);
-  updated = replaceMetaContent(updated, 'og:image:alt', metadata.imageAlt);
-  const imageType = metadata.imageType && /^image\/(?:jpeg|png|webp|gif)$/i.test(metadata.imageType)
-    ? metadata.imageType
-    : undefined;
-  const imageWidth = Number.isSafeInteger(metadata.imageWidth) && Number(metadata.imageWidth) > 0
-    ? String(metadata.imageWidth)
-    : undefined;
-  const imageHeight = Number.isSafeInteger(metadata.imageHeight) && Number(metadata.imageHeight) > 0
-    ? String(metadata.imageHeight)
-    : undefined;
-  updated = imageType ? replaceMetaContent(updated, 'og:image:type', imageType) : removeMetaTag(updated, 'og:image:type');
-  updated = imageWidth ? replaceMetaContent(updated, 'og:image:width', imageWidth) : removeMetaTag(updated, 'og:image:width');
-  updated = imageHeight ? replaceMetaContent(updated, 'og:image:height', imageHeight) : removeMetaTag(updated, 'og:image:height');
-  updated = replaceMetaContent(updated, 'twitter:title', metadata.title);
-  updated = replaceMetaContent(updated, 'twitter:description', metadata.description);
-  updated = replaceMetaContent(updated, 'twitter:image', imageUrl.href);
-  updated = replaceMetaContent(updated, 'twitter:image:alt', metadata.imageAlt);
-  updated = updated.replace(
-    /<link\b(?=[^>]*\brel=["']canonical["'])[^>]*>/i,
-    tag => tag.replace(/\bhref=(["'])(.*?)\1/i, (_match, quote: string) => `href=${quote}${escapeHtml(canonicalUrl)}${quote}`),
-  );
-  return updated;
-}
-
-async function getPostShareMetadata(pathname: string): Promise<PostShareMetadata | null> {
-  const match = pathname.match(/^\/@[^/]+\/post\/([^/]+)$/i);
-  if (!match) return null;
-
-  let postId: string;
-  try {
-    postId = decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
+async function getShareMetadata(
+  shareRequest: ReturnType<typeof getShareMetadataRequest>,
+): Promise<ShareMetadata | null> {
+  if (!shareRequest) return null;
 
   try {
-    const metadataUrl = new URL(`/api/public/share/posts/${encodeURIComponent(postId)}`, SHARE_METADATA_API_ORIGIN);
+    const metadataUrl = new URL(shareRequest.apiPath, SHARE_METADATA_API_ORIGIN);
     const response = await fetch(metadataUrl, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(4000),
     });
     if (!response.ok) {
-      if (response.status >= 500) console.error('Post share metadata service returned an error.', response.status);
+      if (response.status >= 500) console.error('Share metadata service returned an error.', response.status);
       return null;
     }
 
@@ -131,7 +51,7 @@ async function getPostShareMetadata(pathname: string): Promise<PostShareMetadata
       || typeof record.description !== 'string'
       || typeof record.imageUrl !== 'string'
       || typeof record.imageAlt !== 'string') {
-      console.error('Post share metadata service returned an invalid response.');
+      console.error('Share metadata service returned an invalid response.');
       return null;
     }
 
@@ -145,7 +65,7 @@ async function getPostShareMetadata(pathname: string): Promise<PostShareMetadata
       ...(typeof record.imageHeight === 'number' ? { imageHeight: record.imageHeight } : {}),
     };
   } catch (error) {
-    console.error('Unable to load post share metadata.', error);
+    console.error('Unable to load share metadata.', error);
     return null;
   }
 }
@@ -169,7 +89,9 @@ export default async function middleware(request: Request) {
 
   const requestUrl = new URL(request.url);
   const isPostShareRoute = /^\/@[^/]+\/post\/[^/]+$/i.test(requestUrl.pathname);
-  if (!accept.includes('text/html') && !isPostShareRoute) {
+  const isStyleReferenceShareRoute = /^\/inspiration\/[0-9a-f-]{36}$/i.test(requestUrl.pathname)
+    || (requestUrl.pathname === '/marketplace' && requestUrl.searchParams.has('inspiration'));
+  if (!accept.includes('text/html') && !isPostShareRoute && !isStyleReferenceShareRoute) {
     return next({ headers: { 'Content-Security-Policy': csp } });
   }
 
@@ -205,9 +127,10 @@ export default async function middleware(request: Request) {
   }
 
   const html = await originResponse.text();
-  const shareMetadata = await getPostShareMetadata(requestUrl.pathname);
+  const shareMetadataRequest = getShareMetadataRequest(requestUrl);
+  const shareMetadata = await getShareMetadata(shareMetadataRequest);
   const pageHtml = shareMetadata
-    ? applyPostShareMetadata(html, shareMetadata, `${requestUrl.origin}${requestUrl.pathname}`)
+    ? applyShareMetadata(html, shareMetadata, shareMetadataRequest?.canonicalUrl || `${requestUrl.origin}${requestUrl.pathname}`)
     : html;
   return new Response(injectNonce(pageHtml, nonce), {
     status: originResponse.status,

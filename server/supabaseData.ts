@@ -463,6 +463,16 @@ export async function listMarketplaceStyleReferences(offset: number, limit: numb
   };
 }
 
+export async function getMarketplaceStyleReference(referenceId: string): Promise<ProfileRecord | null> {
+  const { data, error } = await requireClient()
+    .from('marketplace_style_references')
+    .select('id,image_url')
+    .eq('id', referenceId)
+    .maybeSingle();
+  if (error) throw normalizeError(error);
+  return data || null;
+}
+
 export async function createMarketplaceStyleReferences(
   createdBy: string,
   references: Array<{ imageUrl: string; storagePath: string }>,

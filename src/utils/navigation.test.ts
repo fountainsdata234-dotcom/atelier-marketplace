@@ -16,6 +16,7 @@ describe('app history navigation', () => {
     expect(resolveAppView('/admin', '?lumina=1', { view: 'admin' })).toBe('lumina');
     expect(resolveAppView('/@maker/post/listing-1', '', null)).toBe('post');
     expect(resolveAppView('/', '?seller=maker&post=listing-1', null)).toBe('post');
+    expect(resolveAppView('/inspiration/c3cb35e5-2d13-4e48-a7be-f8b8b31e25e0', '', null)).toBe('marketplace');
   });
 
   it('uses the saved view only when the URL has no recognized route', () => {

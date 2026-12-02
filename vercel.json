@@ -13,7 +13,7 @@
       ]
     },
     {
-      "source": "/(marketplace|artisan|about|privacy|terms|contact|premium|messages|profile|notifications)(.*)",
+      "source": "/(marketplace|inspiration|artisan|about|privacy|terms|contact|premium|messages|profile|notifications)(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, max-age=0" }
       ]
@@ -67,6 +67,10 @@
     {
       "source": "/marketplace",
       "destination": "/index.html"
+    },
+    {
+      "source": "/inspiration/:referenceId",
+      "destination": "/marketplace?inspiration=:referenceId"
     },
     {
       "source": "/artisan",

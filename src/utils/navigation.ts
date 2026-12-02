@@ -27,6 +27,7 @@ export function getPathForView(view: string): string {
 export function resolveAppView(pathname: string, search: string, historyState: unknown, fallbackView?: string): string {
   const path = pathname.replace(/\/$/, '') || '/';
   const params = new URLSearchParams(search);
+  if (/^\/inspiration\/[^/]+$/i.test(path)) return 'marketplace';
   if (/^\/@[^/]+\/post\/[^/]+$/i.test(path)) return 'post';
   if (/^\/@[^/]+$/i.test(path)) return 'seller';
   if (params.get('seller')) return params.get('post') ? 'post' : 'seller';

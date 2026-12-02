@@ -92,6 +92,7 @@ import {
   getSellerCollections,
   getAllSellerCollections,
   listMarketplaceStyleReferences,
+  getMarketplaceStyleReference,
   createMarketplaceStyleReferences,
   deleteMarketplaceStyleReference,
   getMarketplaceStyleReferenceStoragePath,
@@ -3462,6 +3463,45 @@ app.delete('/api/profile', requireAuth, async (req: AuthenticatedRequest, res) =
     targetProfile: profile,
   });
   res.status(204).send();
+});
+
+app.get('/api/public/share/style-references/:referenceId', async (req, res) => {
+  if (!isUuid(req.params.referenceId)) {
+    res.status(400).json({ error: 'Choose a valid inspiration post.', code: 'INVALID_STYLE_REFERENCE' });
+    return;
+  }
+
+  try {
+    const reference = await getMarketplaceStyleReference(req.params.referenceId);
+    if (!reference) {
+      res.status(404).json({ error: 'This inspiration post is no longer available.', code: 'STYLE_REFERENCE_NOT_FOUND' });
+      return;
+    }
+
+    let imageUrl: URL;
+    try {
+      imageUrl = new URL(String(reference.image_url || ''));
+    } catch {
+      res.status(404).json({ error: 'This inspiration image is unavailable.', code: 'IMAGE_NOT_FOUND' });
+      return;
+    }
+    if (imageUrl.protocol !== 'https:') {
+      res.status(404).json({ error: 'This inspiration image is unavailable.', code: 'IMAGE_NOT_FOUND' });
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    res.json({
+      title: 'Style inspiration | Fabsattire',
+      description: 'Explore this style inspiration on Fabsattire.',
+      imageUrl: imageUrl.href,
+      imageAlt: 'Fashion style and fabric inspiration from Fabsattire',
+      imageType: 'image/jpeg',
+    });
+  } catch (error) {
+    console.error('Unable to load public style-reference share metadata.', error);
+    res.status(503).json({ error: 'Inspiration details are temporarily unavailable.', code: 'SHARE_METADATA_UNAVAILABLE' });
+  }
 });
 
 app.get('/api/public/share/posts/:postId', async (req, res) => {
