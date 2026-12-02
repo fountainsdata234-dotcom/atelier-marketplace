@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ChevronRight, LoaderCircle, Send, X } from 'lucide-react';
 import { MarketplaceStyleReference, User } from '../types';
 import { api } from '../services/api';
-import { buildWhatsAppUrl } from '../utils/whatsapp';
+import { buildWhatsAppUrl, normalizeWhatsAppNumber } from '../utils/whatsapp';
 
 interface StyleReferenceGalleryProps {
   references: MarketplaceStyleReference[];
@@ -14,6 +14,7 @@ interface StyleReferenceGalleryProps {
   isLoadingMore: boolean;
   error: string | null;
   isOpen: boolean;
+  targetReferenceId?: string | null;
   onLoadMore: () => void;
   onRetry: () => void;
   onOpen: () => void;
@@ -24,11 +25,12 @@ interface StyleReferenceCardProps {
   reference: MarketplaceStyleReference;
   merchants: User[];
   isDarkMode: boolean;
+  cardId?: string;
 }
 
 const merchantName = (merchant: User) => merchant.shopName || merchant.name || 'Merchant';
 
-const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merchants, isDarkMode }) => {
+const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merchants, isDarkMode, cardId }) => {
   const [query, setQuery] = useState('');
   const [selectedMerchant, setSelectedMerchant] = useState<User | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -97,27 +99,40 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
   };
 
   const sendReference = () => {
-    if (!selectedMerchant) return;
-    const name = merchantName(selectedMerchant);
-    const phone = selectedMerchant.whatsappNumber || selectedMerchant.phone;
-    const message = `Hello ${name}, I found this style or material on FABSATTIRE and would love to discuss a similar look.\n\nReference image: ${reference.imageUrl}`;
-    const whatsappUrl = buildWhatsAppUrl(phone, message);
-    if (!whatsappUrl) {
-      setStatus('This merchant has not added a valid WhatsApp number yet.');
+    if (!selectedMerchant && !query.trim()) return;
+    const phone = selectedMerchant
+      ? selectedMerchant.whatsappNumber || selectedMerchant.phone
+      : normalizeWhatsAppNumber(query);
+    if (!phone) {
+      setStatus(selectedMerchant
+        ? 'This merchant has not added a valid WhatsApp number yet.'
+        : 'Enter a valid WhatsApp number with its country code.');
       setFallbackUrl('');
       return;
     }
 
-    void api.recordWhatsAppContact(selectedMerchant.id, 'style_reference').catch(error => {
-      console.error('Style-reference WhatsApp contact could not be recorded.', error);
-    });
+    const inspirationUrl = new URL('/marketplace', window.location.origin);
+    inspirationUrl.searchParams.set('inspiration', reference.id);
+    const message = `Hi! I found this style on Fabsattire. Can you make something like it?\n${inspirationUrl.toString()}`;
+    const whatsappUrl = buildWhatsAppUrl(phone, message);
+    if (!whatsappUrl) {
+      setStatus('This contact does not have a valid WhatsApp number.');
+      setFallbackUrl('');
+      return;
+    }
+
+    if (selectedMerchant) {
+      void api.recordWhatsAppContact(selectedMerchant.id, 'style_reference').catch(error => {
+        console.error('Style-reference WhatsApp contact could not be recorded.', error);
+      });
+    }
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-    setStatus('WhatsApp opened with your message and the reference image link. Review and send it there.');
+    setStatus('WhatsApp opened with a link to this inspiration. Review and send your message there.');
     setFallbackUrl(whatsappUrl);
   };
 
   return (
-    <article className={`flex h-full flex-col overflow-hidden rounded-2xl border ${
+    <article id={cardId} className={`flex h-full flex-col overflow-hidden rounded-2xl border ${
       isDarkMode ? 'border-neutral-800 bg-[#141416]' : 'border-neutral-200 bg-white shadow-sm'
     }`}>
       <div className="aspect-[4/5] overflow-hidden bg-[#f3f0e9]">
@@ -130,11 +145,11 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
       </div>
       <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
         <div className="relative">
-          <label className="sr-only" htmlFor={`${suggestionListId}-input`}>Choose a merchant</label>
+          <label className="sr-only" htmlFor={`${suggestionListId}-input`}>Choose a merchant or enter a WhatsApp number</label>
           <input
             id={`${suggestionListId}-input`}
             ref={inputRef}
-            type="search"
+            type="tel"
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={showSuggestions && suggestions.length > 0}
@@ -170,7 +185,7 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
                 setActiveSuggestionIndex(-1);
               }
             }}
-            placeholder="Search for a merchant"
+            placeholder="Merchant or WhatsApp number (+country code)"
             className={`min-h-11 w-full rounded-xl border px-3 text-sm outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 ${
               isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white placeholder:text-neutral-500' : 'border-neutral-300 bg-white text-neutral-900 placeholder:text-neutral-500'
             }`}
@@ -236,7 +251,7 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
         </div>
         <button
           type="button"
-          disabled={!selectedMerchant}
+          disabled={!selectedMerchant && !query.trim()}
           onClick={sendReference}
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 text-sm font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -263,6 +278,7 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
   isLoadingMore,
   error,
   isOpen,
+  targetReferenceId,
   onLoadMore,
   onRetry,
   onOpen,
@@ -287,6 +303,17 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
       window.removeEventListener('keydown', closeOnEscape);
     };
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || !targetReferenceId) return;
+    const target = document.getElementById(`style-reference-${targetReferenceId}`);
+    if (!target) return;
+
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.remove('style-reference-highlight');
+    void target.offsetWidth;
+    target.classList.add('style-reference-highlight');
+  }, [isOpen, references, targetReferenceId]);
 
   if (!references.length) {
     return (
@@ -354,7 +381,13 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {references.map(reference => (
-                <StyleReferenceCard key={reference.id} reference={reference} merchants={merchants} isDarkMode={isDarkMode} />
+                <StyleReferenceCard
+                  key={reference.id}
+                  reference={reference}
+                  merchants={merchants}
+                  isDarkMode={isDarkMode}
+                  cardId={reference.id === targetReferenceId ? `style-reference-${reference.id}` : undefined}
+                />
               ))}
             </div>
             {error && <p role="alert" className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">{error}</p>}

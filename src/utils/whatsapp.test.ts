@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getMerchantWhatsAppNumber } from './whatsapp';
+import { getMerchantWhatsAppNumber, normalizeWhatsAppNumber } from './whatsapp';
 
 describe('getMerchantWhatsAppNumber', () => {
   it('uses the merchant current WhatsApp number instead of an old post snapshot', () => {
@@ -18,5 +18,17 @@ describe('getMerchantWhatsAppNumber', () => {
 
   it('uses the post snapshot only when the current profile is unavailable', () => {
     expect(getMerchantWhatsAppNumber(null, '+234 800 999 0000')).toBe('+234 800 999 0000');
+  });
+});
+
+describe('normalizeWhatsAppNumber', () => {
+  it('normalizes valid international numbers for WhatsApp', () => {
+    expect(normalizeWhatsAppNumber('+234 803 000 1111')).toBe('+2348030001111');
+    expect(normalizeWhatsAppNumber('0044 20 7946 0958')).toBe('+442079460958');
+  });
+
+  it('rejects invalid numbers and numbers without an international country code', () => {
+    expect(normalizeWhatsAppNumber('not a phone number')).toBeUndefined();
+    expect(normalizeWhatsAppNumber('08030001111')).toBeUndefined();
   });
 });
