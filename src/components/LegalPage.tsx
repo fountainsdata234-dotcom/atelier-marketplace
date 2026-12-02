@@ -134,10 +134,9 @@ export const LegalPage: React.FC<LegalPageProps> = ({ page, isDarkMode, onBack }
               <p className="font-serif text-lg italic text-amber-500">And this is only the beginning.</p>
             </div>
           </div>
-          <div className="relative min-h-72 overflow-hidden md:min-h-full">
-            <img src="/assets/landing-textiles.jpg" alt="Rich fabrics chosen for a new design" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/5" />
-            <p className="absolute bottom-5 left-5 right-5 font-serif text-2xl italic text-white sm:text-3xl">“Imagine beyond the ordinary.”</p>
+          <div className="relative min-h-72 overflow-hidden bg-neutral-950 md:min-h-full">
+            <img src="/assets/founder-oba.webp" alt="OBA, founder and creator of Fabs Attire" className="absolute inset-0 h-full w-full object-cover object-center" loading="lazy" />
+            <span className="absolute bottom-5 left-5 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">OBA · Founder &amp; Creator</span>
           </div>
         </section>
 
