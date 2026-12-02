@@ -17,6 +17,10 @@ describe('style inspiration share links', () => {
       apiPath: `/api/public/share/style-references/${referenceId}`,
       canonicalUrl: `https://www.fabsattire.com/inspiration/${referenceId}`,
     });
+    expect(getShareMetadataRequest(new URL(`https://www.fabsattire.com/inspiration/${referenceId}?share=v2`))).toEqual({
+      apiPath: `/api/public/share/style-references/${referenceId}`,
+      canonicalUrl: `https://www.fabsattire.com/inspiration/${referenceId}?share=v2`,
+    });
     expect(getShareMetadataRequest(new URL('https://www.fabsattire.com/inspiration/not-a-uuid'))).toBeNull();
   });
 
@@ -86,7 +90,8 @@ describe('style inspiration share links', () => {
     const homeResponse = await middleware(new Request('https://www.fabsattire.com/', {
       headers: { Accept: 'text/html' },
     }));
-    const response = await middleware(new Request(`https://www.fabsattire.com/inspiration/${referenceId}`, {
+    const versionedShareUrl = `https://www.fabsattire.com/inspiration/${referenceId}?share=v2`;
+    const response = await middleware(new Request(versionedShareUrl, {
       headers: { Accept: '*/*' },
     }));
     const responseHtml = await response.text();
@@ -95,5 +100,6 @@ describe('style inspiration share links', () => {
     expect(response.status).toBe(200);
     expect(responseHtml).toContain(`<meta property="og:image" content="${imageUrl}">`);
     expect(responseHtml).toContain(`<meta name="twitter:image" content="${imageUrl}">`);
+    expect(responseHtml).toContain(`<meta property="og:url" content="${versionedShareUrl}">`);
   });
 });

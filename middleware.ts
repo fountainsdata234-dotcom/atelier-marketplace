@@ -123,9 +123,14 @@ export function getShareMetadataRequest(requestUrl: URL): { apiPath: string; can
   const referenceId = referenceMatch?.[1] || legacyReferenceId;
   if (!referenceId || !/^[0-9a-f-]{36}$/i.test(referenceId)) return null;
 
+  const canonicalUrl = new URL(`/inspiration/${encodeURIComponent(referenceId)}`, requestUrl.origin);
+  if (requestUrl.searchParams.get('share') === 'v2') {
+    canonicalUrl.searchParams.set('share', 'v2');
+  }
+
   return {
     apiPath: `/api/public/share/style-references/${encodeURIComponent(referenceId)}`,
-    canonicalUrl: `${requestUrl.origin}/inspiration/${encodeURIComponent(referenceId)}`,
+    canonicalUrl: canonicalUrl.href,
   };
 }
 

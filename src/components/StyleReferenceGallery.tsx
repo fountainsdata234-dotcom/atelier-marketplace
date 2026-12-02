@@ -112,6 +112,7 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({ reference, merc
     }
 
     const inspirationUrl = new URL(`/inspiration/${encodeURIComponent(reference.id)}`, window.location.origin);
+    inspirationUrl.searchParams.set('share', 'v2');
     const message = `Hi! I found this style on Fabsattire. Can you make something like it?\n${inspirationUrl.toString()}`;
     const whatsappUrl = buildWhatsAppUrl(phone, message);
     if (!whatsappUrl) {
@@ -384,7 +385,7 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
         </div>
       </section>
 
-      {isOpen && (
+      {isOpen && createPortal(
         <div data-style-references-dialog className="fixed inset-0 z-[90] overflow-y-auto bg-black/75 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="all-style-references-heading" onClick={onClose}>
           <div className={`mx-auto min-h-full max-w-7xl rounded-2xl border p-4 sm:p-6 ${panelClass}`} onClick={event => event.stopPropagation()}>
             <div data-style-references-header className={`sticky top-0 z-20 -mx-4 -mt-4 mb-5 flex items-center justify-between gap-3 border-b px-4 py-3 backdrop-blur sm:-mx-6 sm:-mt-6 sm:px-6 ${
@@ -424,7 +425,8 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
