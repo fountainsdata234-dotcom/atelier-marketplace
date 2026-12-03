@@ -1101,7 +1101,7 @@ export default function App() {
       const timeoutId = window.setTimeout(() => {
         notificationTimeouts.current.delete(notification.id);
         setDismissedNotificationIds(previous => new Set(previous).add(notification.id));
-      }, 500);
+      }, 6_000);
       notificationTimeouts.current.set(notification.id, timeoutId);
     });
   }, [notifications, dismissedNotificationIds]);
@@ -1296,7 +1296,7 @@ export default function App() {
               <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-amber-500/15 text-amber-300">
                 {item.type === 'follow' ? '☆' : item.type === 'like' ? '♥' : item.type === 'message' ? '✉' : '•'}
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 pr-9">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-300/80">{item.type}</p>
                 <p className="mt-1 text-sm font-semibold text-white">{item.title}</p>
                 <p className="mt-1 text-xs leading-relaxed text-neutral-300">{item.body}</p>
@@ -1305,7 +1305,7 @@ export default function App() {
                 type="button"
                 onClick={() => dismissNotification(item.id)}
                 aria-label="Dismiss notification"
-                className="shrink-0 rounded-full p-1 text-neutral-400 transition hover:bg-white/10 hover:text-white"
+                className="absolute right-2 top-2 z-10 grid h-8 w-8 place-items-center rounded-full border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-amber-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
                 <X className="h-4 w-4" />
               </button>

@@ -63,12 +63,12 @@ const getTargetStyleReferenceId = () => new URLSearchParams(window.location.sear
   || window.location.pathname.match(/^\/inspiration\/([^/]+)$/i)?.[1]
   || null;
 
-const DISCOVERY_CATEGORIES: Array<{ title: string; keywords: string[] }> = [
-  { title: 'Bridal Wear', keywords: ['bridal', 'bride', 'wedding', 'white wedding'] },
-  { title: 'Office Wear', keywords: ['office', 'corporate', 'workwear', 'business wear'] },
-  { title: 'Evening & Occasion Wear', keywords: ['evening', 'party', 'occasion', 'gown', 'cocktail'] },
-  { title: 'Traditional & Native Wear', keywords: ['traditional', 'native', 'ankara', 'agbada', 'kaftan'] },
-  { title: 'Casual Wear', keywords: ['casual', 'everyday', 'streetwear'] },
+const DISCOVERY_CATEGORIES: Array<{ keywords: string[] }> = [
+  { keywords: ['bridal', 'bride', 'wedding', 'white wedding'] },
+  { keywords: ['office', 'corporate', 'workwear', 'business wear'] },
+  { keywords: ['evening', 'party', 'occasion', 'gown', 'cocktail'] },
+  { keywords: ['traditional', 'native', 'ankara', 'agbada', 'kaftan'] },
+  { keywords: ['casual', 'everyday', 'streetwear'] },
 ];
 
 const discoveryImage = (post: ClothPost) => post.imageAssets?.find(asset => asset.url)?.url
@@ -82,14 +82,12 @@ const getTimeBasedGreeting = (name?: string) => {
 };
 
 interface DiscoveryCarouselProps {
-  title: string;
-  subtitle: string;
   posts: ClothPost[];
   isDarkMode: boolean;
   onSelectPost: (post: ClothPost) => void;
 }
 
-const DiscoveryCarousel: React.FC<DiscoveryCarouselProps> = ({ title, subtitle, posts, isDarkMode, onSelectPost }) => {
+const DiscoveryCarousel: React.FC<DiscoveryCarouselProps> = ({ posts, isDarkMode, onSelectPost }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const suppressClick = useRef(false);
@@ -112,14 +110,11 @@ const DiscoveryCarousel: React.FC<DiscoveryCarouselProps> = ({ title, subtitle, 
   return (
     <section className={`overflow-hidden rounded-[1.75rem] border ${isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm'}`}>
       <div className="flex items-end justify-between gap-4 border-b border-neutral-800/50 px-5 py-4 sm:px-6">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-500">{subtitle}</p>
-          <h2 className="mt-1 font-serif text-xl font-bold sm:text-2xl">{title}</h2>
-        </div>
+        <h2 className="font-serif text-xl font-bold sm:text-2xl">Explore the collection</h2>
         {availablePosts.length > 1 && (
           <div className="flex gap-2">
-            <button type="button" aria-label={`Previous ${title}`} onClick={() => setActiveIndex(index => (index - 1 + availablePosts.length) % availablePosts.length)} className="rounded-full border border-neutral-700 p-2"><ChevronLeft className="h-4 w-4" /></button>
-            <button type="button" aria-label={`Next ${title}`} onClick={() => setActiveIndex(index => (index + 1) % availablePosts.length)} className="rounded-full border border-neutral-700 p-2"><ChevronRight className="h-4 w-4" /></button>
+            <button type="button" aria-label="Previous collection item" onClick={() => setActiveIndex(index => (index - 1 + availablePosts.length) % availablePosts.length)} className="rounded-full border border-neutral-700 p-2"><ChevronLeft className="h-4 w-4" /></button>
+            <button type="button" aria-label="Next collection item" onClick={() => setActiveIndex(index => (index + 1) % availablePosts.length)} className="rounded-full border border-neutral-700 p-2"><ChevronRight className="h-4 w-4" /></button>
           </div>
         )}
       </div>
@@ -2366,7 +2361,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                 return (
                   <div className="sm:col-span-2 lg:col-span-3">
                     {discoveryBatch % 3 === 1 && category && (
-                      <DiscoveryCarousel title={category.title} subtitle="Explore the collection" posts={category.posts} isDarkMode={isDarkMode} onSelectPost={openListing} />
+                      <DiscoveryCarousel posts={category.posts} isDarkMode={isDarkMode} onSelectPost={openListing} />
                     )}
                     {discoveryBatch % 3 === 2 && collection && (
                       <section className={`overflow-hidden rounded-[1.75rem] border ${isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm'}`}>
