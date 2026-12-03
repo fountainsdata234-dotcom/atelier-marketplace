@@ -19,7 +19,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Wear something',
     highlight: 'made for you.',
     description: 'Meet skilled tailors who turn your ideas, your measurements, and your favourite fabric into a fit that feels unmistakably yours.',
-    image: '/assets/landing-african-fashion.webp',
+    image: '/assets/landing-african-fashion-v2.webp',
     imagePosition: 'center 52%',
     note: 'A better fit begins with a conversation',
   },
@@ -28,7 +28,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Your craft deserves',
     highlight: 'to be seen.',
     description: 'Build your studio’s presence, share the details behind your work, and find people who value the skill in every stitch.',
-    image: '/assets/landing-golden-atelier.webp',
+    image: '/assets/landing-golden-atelier-v2.webp',
     imagePosition: 'center 48%',
     note: 'For independent tailors and studios',
   },
@@ -37,7 +37,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Find fabric worth',
     highlight: 'creating for.',
     description: 'Explore distinctive textiles and meet trusted fabric sellers who help bring your next one-of-a-kind look to life.',
-    image: '/assets/landing-atelier-studio.webp',
+    image: '/assets/landing-atelier-studio-v2.webp',
     imagePosition: 'center 55%',
     note: 'Discover textiles from independent sellers',
   },
@@ -46,7 +46,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Find your next',
     highlight: 'favourite piece.',
     description: 'Explore distinctive looks and textiles from the makers who bring every detail to life.',
-    image: '/assets/landing-african-couture.webp',
+    image: '/assets/landing-african-couture-v2.webp',
     imagePosition: 'center',
     note: 'Discover the work of independent makers',
   },
@@ -200,7 +200,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
                   alt=""
                   style={{ objectPosition: item.imagePosition }}
                   loading={index === activeSlide ? 'eager' : 'lazy'}
-                  fetchPriority={index === 0 ? 'high' : 'auto'}
+                  fetchPriority={index === activeSlide ? 'high' : 'low'}
+                  decoding="async"
                 />
               )}
             </div>
