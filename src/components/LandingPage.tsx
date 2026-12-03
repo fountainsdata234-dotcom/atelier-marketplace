@@ -19,7 +19,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Wear something',
     highlight: 'made for you.',
     description: 'Meet skilled tailors who turn your ideas, your measurements, and your favourite fabric into a fit that feels unmistakably yours.',
-    image: 'https://sanimgcdn.com/u/57281db9bf9dcfc76f274d1bf0eaf5b6.png',
+    image: '/assets/landing-fashion.jpg',
     imagePosition: 'center 52%',
     note: 'A better fit begins with a conversation',
   },
@@ -28,7 +28,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Your craft deserves',
     highlight: 'to be seen.',
     description: 'Build your studio’s presence, share the details behind your work, and find people who value the skill in every stitch.',
-    image: 'https://sanimgcdn.com/u/36802e9ec310330f6867f3a5171a1819.png',
+    image: '/assets/landing-sewing-machine.jpg',
     imagePosition: 'center 48%',
     note: 'For independent tailors and studios',
   },
@@ -37,7 +37,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Find fabric worth',
     highlight: 'creating for.',
     description: 'Explore distinctive textiles and meet trusted fabric sellers who help bring your next one-of-a-kind look to life.',
-    image: 'https://sanimgcdn.com/u/8d2388706f51df09ec602ebaa56da4b4.png',
+    image: '/assets/landing-textiles.jpg',
     imagePosition: 'center 55%',
     note: 'Discover textiles from independent sellers',
   },
@@ -46,7 +46,7 @@ const baseSlides: LandingSlide[] = [
     title: 'Find your next',
     highlight: 'favourite piece.',
     description: 'Explore distinctive looks and textiles from the makers who bring every detail to life.',
-    image: 'https://sanimgcdn.com/u/d45cdfd2a5d74cf0ff1343d9ef20ef0a.png',
+    image: '/assets/landing-fashion.jpg',
     imagePosition: 'center',
     note: 'Discover the work of independent makers',
   },
@@ -306,7 +306,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
                   className="landing-tailor-card"
                 >
                   <div className="landing-tailor-image">
-                    {image ? <img src={image} alt={`${tailor.shopName || tailor.name} promotion`} loading="lazy" /> : <div className="landing-tailor-placeholder" />}
+                    {image ? <img src={image} alt={`${tailor.shopName || tailor.name} promotion`} loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /> : <div className="landing-tailor-placeholder" />}
                     <span>Featured studio</span>
                   </div>
                   <div className="landing-tailor-details">
