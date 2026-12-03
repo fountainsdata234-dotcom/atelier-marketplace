@@ -102,6 +102,20 @@ export function applyShareMetadata(html: string, metadata: ShareMetadata, canoni
 }
 
 export function getShareMetadataRequest(requestUrl: URL): { apiPath: string; canonicalUrl: string } | null {
+  const profileMatch = requestUrl.pathname.match(/^\/@([^/]+)$/i);
+  if (profileMatch) {
+    let handle: string;
+    try {
+      handle = decodeURIComponent(profileMatch[1]);
+    } catch {
+      return null;
+    }
+    return {
+      apiPath: `/api/public/share/profiles/${encodeURIComponent(handle)}`,
+      canonicalUrl: `${requestUrl.origin}${requestUrl.pathname}`,
+    };
+  }
+
   const postMatch = requestUrl.pathname.match(/^\/@[^/]+\/post\/([^/]+)$/i);
   if (postMatch) {
     let postId: string;
@@ -196,9 +210,10 @@ export default async function middleware(request: Request) {
 
   const requestUrl = new URL(request.url);
   const isPostShareRoute = /^\/@[^/]+\/post\/[^/]+$/i.test(requestUrl.pathname);
+  const isProfileShareRoute = /^\/@[^/]+$/i.test(requestUrl.pathname);
   const isStyleReferenceShareRoute = /^\/inspiration\/[0-9a-f-]{36}$/i.test(requestUrl.pathname)
     || (requestUrl.pathname === '/marketplace' && requestUrl.searchParams.has('inspiration'));
-  if (!accept.includes('text/html') && !isPostShareRoute && !isStyleReferenceShareRoute) {
+  if (!accept.includes('text/html') && !isProfileShareRoute && !isPostShareRoute && !isStyleReferenceShareRoute) {
     return next({ headers: { 'Content-Security-Policy': csp } });
   }
 

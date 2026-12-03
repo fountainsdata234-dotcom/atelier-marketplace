@@ -2390,7 +2390,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                                     : getProfileInitials(seller?.shopName || seller?.name || 'Atelier')}
                                 </span>
                                 <span className="min-w-0">
-                                  <span className="block truncate text-[10px] font-bold uppercase tracking-[0.16em] text-neutral-500">From the atelier of</span>
+                                  <span className="block truncate text-[10px] font-bold uppercase tracking-[0.16em] text-neutral-500">Merchant</span>
                                   <span className={`mt-0.5 block truncate text-sm font-semibold ${isDarkMode ? 'text-white' : 'text-neutral-900'}`}>{seller?.shopName || seller?.name || 'Independent merchant'}</span>
                                 </span>
                               </button>
@@ -2490,14 +2490,17 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                         {item.imageUrls.filter(Boolean).slice(0, 2).map((url, index) => <img key={`${item.id}-modal-${index}`} src={url} alt={index === 0 ? item.title : ''} className="h-full w-full object-cover" loading="lazy" decoding="async" />)}
                       </div>
                       <div className="p-4">
+                        <h3 className="truncate font-serif text-lg font-bold">{item.title}</h3>
+                        {item.description && <p className="mt-1 line-clamp-2 min-h-9 text-xs leading-relaxed text-neutral-500">{item.description}</p>}
                         <div className="flex items-center gap-2.5">
                           <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-amber-500/15 text-xs font-bold text-amber-500">
                             {seller?.avatarUrl ? <img src={seller.avatarUrl} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" /> : getProfileInitials(seller?.shopName || seller?.name || 'Atelier')}
                           </span>
-                          <span className="min-w-0 truncate text-xs font-semibold">{seller?.shopName || seller?.name || 'Independent merchant'}</span>
+                          <span className="min-w-0">
+                            <span className="block text-[10px] font-bold uppercase tracking-[0.16em] text-neutral-500">Merchant</span>
+                            <span className="block truncate text-xs font-semibold">{seller?.shopName || seller?.name || 'Independent merchant'}</span>
+                          </span>
                         </div>
-                        <h3 className="mt-3 truncate font-serif text-lg font-bold">{item.title}</h3>
-                        {item.description && <p className="mt-1 line-clamp-2 min-h-9 text-xs leading-relaxed text-neutral-500">{item.description}</p>}
                         <button type="button" disabled={!seller} onClick={() => {
                           if (!seller) return;
                           setShowAllCollections(false);

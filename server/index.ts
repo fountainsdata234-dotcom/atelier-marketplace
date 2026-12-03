@@ -3504,6 +3504,57 @@ app.get('/api/public/share/style-references/:referenceId', async (req, res) => {
   }
 });
 
+app.get('/api/public/share/profiles/:handle', async (req, res) => {
+  const requestedHandle = String(req.params.handle || '').trim().toLowerCase();
+  if (!/^[a-z0-9._-]+$/.test(requestedHandle)) {
+    res.status(400).json({ error: 'Choose a valid merchant profile.', code: 'INVALID_PROFILE' });
+    return;
+  }
+
+  try {
+    await refreshActiveAdminIdentityValues();
+    const profiles = supabaseDataEnabled
+      ? await getUsers()
+      : (await firestore.collection('profiles').get()).docs.map(doc => doc.data() as Record<string, unknown>);
+    const profile = profiles.find(candidate => {
+      const handle = String(candidate.handle || '').replace(/^@/, '').toLowerCase().replace(/[^a-z0-9._-]/g, '-');
+      return handle === requestedHandle
+        && (candidate.role === 'tailor' || candidate.role === 'fabric_seller')
+        && isPublicProfileVisible(candidate);
+    });
+
+    if (!profile) {
+      res.status(404).json({ error: 'This merchant profile is no longer available.', code: 'PROFILE_NOT_FOUND' });
+      return;
+    }
+
+    let imageUrl: URL;
+    try {
+      imageUrl = new URL(String(profile.avatar_url || profile.avatarUrl || ''));
+    } catch {
+      res.status(404).json({ error: 'This merchant profile picture is unavailable.', code: 'IMAGE_NOT_FOUND' });
+      return;
+    }
+    if (imageUrl.protocol !== 'https:') {
+      res.status(404).json({ error: 'This merchant profile picture is unavailable.', code: 'IMAGE_NOT_FOUND' });
+      return;
+    }
+
+    const name = listingText(profile.shop_name || profile.shopName || profile.name, 120) || 'Independent merchant';
+    const description = listingText(profile.bio, 300) || `Meet ${name} on Fabsattire.`;
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    res.json({
+      title: `${name} | Fabsattire`,
+      description,
+      imageUrl: imageUrl.href,
+      imageAlt: `${name} profile picture`,
+    });
+  } catch (error) {
+    console.error('Unable to load public merchant profile share metadata.', error);
+    res.status(503).json({ error: 'Merchant profile share details are temporarily unavailable.', code: 'SHARE_METADATA_UNAVAILABLE' });
+  }
+});
+
 app.get('/api/public/share/posts/:postId', async (req, res) => {
   if (!isUuid(req.params.postId)) {
     res.status(400).json({ error: 'Choose a valid post.', code: 'INVALID_POST' });
