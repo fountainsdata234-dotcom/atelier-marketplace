@@ -109,6 +109,8 @@ export default function App() {
   ));
   const isAndroidDevice = /android/i.test(navigator.userAgent);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<Set<string>>(() => new Set());
+  const notificationTimeouts = useRef(new Map<string, number>());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [imageViewer, setImageViewer] = useState<{ src: string; alt: string; isPost: boolean; postId?: string } | null>(null);
   const [imageViewport, setImageViewport] = useState({ scale: 1, x: 0, y: 0 });
@@ -1091,6 +1093,32 @@ export default function App() {
   }, [currentUser?.id]);
 
   useEffect(() => {
+    notifications.forEach(notification => {
+      if (notification.isRead
+        || dismissedNotificationIds.has(notification.id)
+        || notificationTimeouts.current.has(notification.id)) return;
+
+      const timeoutId = window.setTimeout(() => {
+        notificationTimeouts.current.delete(notification.id);
+        setDismissedNotificationIds(previous => new Set(previous).add(notification.id));
+      }, 500);
+      notificationTimeouts.current.set(notification.id, timeoutId);
+    });
+  }, [notifications, dismissedNotificationIds]);
+
+  useEffect(() => () => {
+    notificationTimeouts.current.forEach(timeoutId => window.clearTimeout(timeoutId));
+    notificationTimeouts.current.clear();
+  }, []);
+
+  const dismissNotification = (notificationId: string) => {
+    const timeoutId = notificationTimeouts.current.get(notificationId);
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    notificationTimeouts.current.delete(notificationId);
+    setDismissedNotificationIds(previous => new Set(previous).add(notificationId));
+  };
+
+  useEffect(() => {
     sessionStorage.setItem('fabsattire_active_view', currentView);
   }, [currentView]);
 
@@ -1256,7 +1284,7 @@ export default function App() {
       <NeedleThreadBackground isDarkMode={isDarkMode} />
 
       <AnimatePresence>
-        {notifications.filter(item => !item.isRead).slice(0, 3).map(item => (
+        {notifications.filter(item => !item.isRead && !dismissedNotificationIds.has(item.id)).slice(0, 3).map(item => (
           <motion.div
             key={item.id}
             initial={{ opacity: 0, y: -20, x: 30 }}
@@ -1273,6 +1301,14 @@ export default function App() {
                 <p className="mt-1 text-sm font-semibold text-white">{item.title}</p>
                 <p className="mt-1 text-xs leading-relaxed text-neutral-300">{item.body}</p>
               </div>
+              <button
+                type="button"
+                onClick={() => dismissNotification(item.id)}
+                aria-label="Dismiss notification"
+                className="shrink-0 rounded-full p-1 text-neutral-400 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           </motion.div>
         ))}

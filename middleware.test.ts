@@ -13,6 +13,7 @@ describe('style inspiration share links', () => {
       apiPath: `/api/public/share/style-references/${referenceId}`,
       canonicalUrl: `https://www.fabsattire.com/inspiration/${referenceId}`,
     });
+
     expect(getShareMetadataRequest(new URL(`https://www.fabsattire.com/marketplace?inspiration=${referenceId}`))).toEqual({
       apiPath: `/api/public/share/style-references/${referenceId}`,
       canonicalUrl: `https://www.fabsattire.com/inspiration/${referenceId}`,
@@ -101,5 +102,56 @@ describe('style inspiration share links', () => {
     expect(responseHtml).toContain(`<meta property="og:image" content="${imageUrl}">`);
     expect(responseHtml).toContain(`<meta name="twitter:image" content="${imageUrl}">`);
     expect(responseHtml).toContain(`<meta property="og:url" content="${versionedShareUrl}">`);
+  });
+});
+
+describe('merchant profile share links', () => {
+  it('resolves a profile URL to its public metadata endpoint', () => {
+    expect(getShareMetadataRequest(new URL('https://www.fabsattire.com/@jxt-casual-wear'))).toEqual({
+      apiPath: '/api/public/share/profiles/jxt-casual-wear',
+      canonicalUrl: 'https://www.fabsattire.com/@jxt-casual-wear',
+    });
+  });
+
+  it('serves the merchant profile picture as the social preview image', async () => {
+    const imageUrl = 'https://images.example.com/merchant-avatar.jpg';
+    const html = [
+      '<title>Fabsattire</title>',
+      '<meta name="description" content="Default description">',
+      '<meta property="og:title" content="Default title">',
+      '<meta property="og:description" content="Default description">',
+      '<meta property="og:url" content="https://www.fabsattire.com/">',
+      '<meta property="og:image" content="https://example.com/default.jpg">',
+      '<meta property="og:image:secure_url" content="https://example.com/default.jpg">',
+      '<meta property="og:image:alt" content="Default image">',
+      '<meta property="og:image:type" content="image/jpeg">',
+      '<meta name="twitter:title" content="Default title">',
+      '<meta name="twitter:description" content="Default description">',
+      '<meta name="twitter:image" content="https://example.com/default.jpg">',
+      '<meta name="twitter:image:alt" content="Default image">',
+      '<link rel="canonical" href="https://www.fabsattire.com/">',
+    ].join('');
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/public/share/profiles/')) {
+        return new Response(JSON.stringify({
+          title: 'JXT Casual Wear | Fabsattire',
+          description: 'Meet JXT Casual Wear on Fabsattire.',
+          imageUrl,
+          imageAlt: 'JXT Casual Wear profile picture',
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(html, { headers: { 'Content-Type': 'text/html' } });
+    }));
+
+    const response = await middleware(new Request('https://www.fabsattire.com/@jxt-casual-wear', {
+      headers: { Accept: '*/*', 'User-Agent': 'facebookexternalhit/1.1' },
+    }));
+    const responseHtml = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(responseHtml).toContain(`<meta property="og:image" content="${imageUrl}">`);
+    expect(responseHtml).toContain(`<meta name="twitter:image" content="${imageUrl}">`);
+    expect(responseHtml).not.toContain('default.jpg');
+    expect(responseHtml).toContain('JXT Casual Wear profile picture');
   });
 });
