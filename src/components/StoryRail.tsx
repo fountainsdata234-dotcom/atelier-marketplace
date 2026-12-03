@@ -437,7 +437,7 @@ export function PromotedTailorRail({ users, isDarkMode, onSelectSeller }: {
   if (!promotedTailors.length) return null;
 
   return (
-    <section aria-label="Promoted tailors" className={`col-span-full rounded-2xl border px-3 py-3 ${isDarkMode ? 'border-amber-500/20 bg-[#121316]/90' : 'border-amber-200 bg-white shadow-sm'}`}>
+    <section aria-label="Promoted tailors" className={`marketplace-feed-insert col-span-full rounded-2xl border px-3 py-3 ${isDarkMode ? 'border-amber-500/20 bg-[#121316]/90' : 'border-amber-200 bg-white shadow-sm'}`}>
       <div className="mb-3 flex items-center justify-between px-1">
         <div>
           <p className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-500">Featured ateliers</p>
