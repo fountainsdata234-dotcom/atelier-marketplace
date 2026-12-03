@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Ban, MapPin, Phone, Search, Share2, Users, CheckCircle2, Grid3X3, Layers } from 'lucide-react';
 import { ClothPost, SellerCollection, User } from '../types';
-import { getProfileInitials, getRoleLabel } from '../utils/profile';
+import { buildCollectionShareUrl, getProfileInitials, getRoleLabel } from '../utils/profile';
 import { api } from '../services/api';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
@@ -225,22 +225,24 @@ export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, po
               <>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {publicCollections.map(collection => (
-                    <button
+                    <article
                       key={collection.id}
-                      type="button"
-                      onClick={() => setSelectedCollectionId(collection.id)}
-                      aria-pressed={selectedCollectionId === collection.id}
                       className={`group overflow-hidden rounded-2xl border text-left transition ${selectedCollectionId === collection.id ? 'border-amber-400 ring-2 ring-amber-400/40' : isDarkMode ? 'border-neutral-800 bg-neutral-950 hover:border-amber-500/50' : 'border-neutral-200 bg-neutral-50 hover:border-amber-500/50'}`}
                     >
-                      <span className="relative block">
-                        <PostImage src={collection.imageUrls[0] || SELLER_ATELIER_IMAGE} alt="" className="aspect-[16/9]" imageClassName="transition-transform group-hover:scale-105" loading="lazy" />
-                        <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-neutral-950/80 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white">Open <ArrowRight className="h-3 w-3" /></span>
-                      </span>
-                      <span className="block p-4">
-                        <span className="block font-serif text-lg font-bold">{collection.title}</span>
-                        <span className="mt-1 block text-xs text-neutral-400">{collection.imageUrls.length} item{collection.imageUrls.length === 1 ? '' : 's'}</span>
-                      </span>
-                    </button>
+                      <button type="button" onClick={() => setSelectedCollectionId(collection.id)} aria-pressed={selectedCollectionId === collection.id} className="block w-full text-left">
+                        <span className="relative block">
+                          <PostImage src={collection.imageUrls[0] || SELLER_ATELIER_IMAGE} alt="" className="aspect-[16/9]" imageClassName="transition-transform group-hover:scale-105" loading="lazy" />
+                          <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-neutral-950/80 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white">Preview <ArrowRight className="h-3 w-3" /></span>
+                        </span>
+                        <span className="block p-4">
+                          <span className="block font-serif text-lg font-bold">{collection.title}</span>
+                          <span className="mt-1 block text-xs text-neutral-400">{collection.imageUrls.length} item{collection.imageUrls.length === 1 ? '' : 's'}</span>
+                        </span>
+                      </button>
+                      <a href={buildCollectionShareUrl(window.location.origin, seller.handle, collection.id)} className="block border-t border-neutral-800 px-4 py-2.5 text-[11px] font-semibold text-amber-500 hover:bg-amber-500/5">
+                        Open public collection page
+                      </a>
+                    </article>
                   ))}
                 </div>
                 {publicCollections.find(collection => collection.id === selectedCollectionId) && (() => {

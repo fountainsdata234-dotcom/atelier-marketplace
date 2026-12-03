@@ -1,3 +1,5 @@
+import type { CollectionIndexingReadiness } from './utils/collectionIndexing.js';
+
 export type UserRole = 'tailor' | 'fabric_seller' | 'buyer' | 'admin';
 
 export interface UserLocation {
@@ -161,6 +163,22 @@ export interface SellerCollection {
   description: string;
   imageUrls: string[];
   createdAt: string;
+}
+
+export interface PublicSellerCollection {
+  collection: SellerCollection;
+  canonicalUrl: string;
+  indexable: boolean;
+  readiness: CollectionIndexingReadiness;
+  seller: {
+    handle: string;
+    name: string;
+    avatarUrl?: string;
+  };
+  title: string;
+  description: string;
+  imageUrl: string;
+  imageAlt: string;
 }
 
 export interface MarketplaceStyleReference {

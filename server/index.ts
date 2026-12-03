@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { fulfillCollectionSlotPayment } from './collectionSlotFulfillment.js';
 import { getMessaging } from 'firebase-admin/messaging';
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { Transaction } from 'firebase-admin/firestore';
 import multer from 'multer';
 import sharp from 'sharp';
@@ -15,7 +16,12 @@ import { listLocationCountries, listLocationCurrencies, listLocationRegions, res
 import { adminAuth, firebaseAdminEnabled, firestore } from './firebaseAdmin.js';
 import type { UserLocation, UserRole } from '../src/types.js';
 import { parseMarketplaceSearch } from '../src/utils/marketplaceSearch.js';
-import { matchesReservedPublicIdentity, replaceSellerNameInTitle } from '../src/utils/profile.js';
+import { getHandleSlug, matchesReservedPublicIdentity, replaceSellerNameInTitle } from '../src/utils/profile.js';
+import {
+  buildCollectionImageSitemap,
+  getCollectionIndexingReadiness,
+  getPublicCollectionImageUrls,
+} from '../src/utils/collectionIndexing.js';
 import {
   MAX_IMAGE_UPLOAD_BYTES,
   MAX_STORY_IMAGE_UPLOAD_BYTES,
@@ -202,6 +208,116 @@ function isPublicProfileVisible(profile: Record<string, unknown>) {
   if (profile.role === 'admin') return true;
   return !['name', 'handle', 'shop_name', 'shopName'].some(field =>
     isReservedPublicIdentity(String(profile[field] || ''), true));
+}
+
+function getCollectionImageUrls(collection: Record<string, unknown>): string[] {
+  const imageUrls = collection.imageUrls || collection.image_urls;
+  return Array.isArray(imageUrls)
+    ? imageUrls.filter((imageUrl): imageUrl is string => typeof imageUrl === 'string')
+    : [];
+}
+
+function getCollectionSitemapEntry(
+  collection: Record<string, unknown>,
+  seller: Record<string, unknown>,
+): {
+  id: string;
+  handle: string;
+  title: string;
+  description: string;
+  imageUrls: string[];
+  createdAt?: string;
+} | null {
+  const role = seller.role;
+  const handle = getHandleSlug(String(seller.handle || ''));
+  const title = listingText(collection.title, 120);
+  const description = listingText(collection.description, 1000);
+  const imageUrls = getCollectionImageUrls(collection);
+  const readiness = getCollectionIndexingReadiness({ title, description, imageUrls }, isPublicProfileVisible(seller));
+  if ((role !== 'tailor' && role !== 'fabric_seller') || !handle || !readiness.isIndexable) return null;
+
+  const createdAt = collection.createdAt || collection.created_at;
+  return {
+    id: String(collection.id || ''),
+    handle,
+    title,
+    description,
+    imageUrls,
+    ...(typeof createdAt === 'string' ? { createdAt } : {}),
+  };
+}
+
+async function findPublicSellerCollection(handle: string, collectionId: string) {
+  const requestedHandle = getHandleSlug(handle);
+  await refreshActiveAdminIdentityValues();
+  const profiles: Array<Record<string, unknown>> = supabaseDataEnabled
+    ? await getUsers() as Array<Record<string, unknown>>
+    : (await firestore.collection('profiles').get()).docs.map(doc => ({ id: doc.id, ...doc.data() }) as Record<string, unknown>);
+  const seller = profiles.find(profile => (
+    getHandleSlug(String(profile.handle || '')) === requestedHandle
+    && (profile.role === 'tailor' || profile.role === 'fabric_seller')
+    && isPublicProfileVisible(profile as Record<string, unknown>)
+  )) as Record<string, unknown> | undefined;
+  if (!seller) return null;
+
+  const sellerId = String(seller.id || '');
+  if (!sellerId) return null;
+  const collections: Array<Record<string, unknown>> = supabaseDataEnabled
+    ? (await getSellerCollections(sellerId)).map(collection => snakeToCamel(collection) as Record<string, unknown>)
+    : (await firestore.collection('profiles').doc(sellerId).collection('sellerCollections').get()).docs
+      .map(doc => ({ id: doc.id, ...doc.data() }) as Record<string, unknown>);
+  const collection = collections.find(item => String(item.id || '') === collectionId);
+  if (!collection) return null;
+
+  return { collection, seller };
+}
+
+async function getGoogleReadyCollectionSitemapEntries() {
+  const maxUrls = 50_000;
+  await refreshActiveAdminIdentityValues();
+
+  if (supabaseDataEnabled) {
+    const collections = await getAllSellerCollections(maxUrls);
+    return collections.flatMap(rawCollection => {
+      const collection = snakeToCamel(rawCollection) as Record<string, unknown>;
+      const seller = collection.seller as Record<string, unknown> | undefined;
+      if (!seller) return [];
+      const entry = getCollectionSitemapEntry(collection, seller);
+      return entry ? [entry] : [];
+    });
+  }
+
+  const profiles = await firestore.collection('profiles').get();
+  const publicProfiles = new Map(profiles.docs.map(doc => [doc.id, { id: doc.id, ...doc.data() }]));
+  const entries: NonNullable<ReturnType<typeof getCollectionSitemapEntry>>[] = [];
+  const pageSize = 1_000;
+  let cursor: QueryDocumentSnapshot | undefined;
+  let scannedCollections = 0;
+
+  while (scannedCollections < maxUrls) {
+    const limit = Math.min(pageSize, maxUrls - scannedCollections);
+    let query = firestore.collectionGroup('sellerCollections')
+      .orderBy('createdAt', 'desc')
+      .limit(limit);
+    if (cursor) query = query.startAfter(cursor);
+    const snapshot = await query.get();
+    if (snapshot.empty) break;
+    scannedCollections += snapshot.docs.length;
+
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      const sellerId = doc.ref.parent.parent?.id || String(data.sellerId || '');
+      const seller = publicProfiles.get(sellerId);
+      if (!seller) continue;
+      const entry = getCollectionSitemapEntry({ id: doc.id, ...data }, seller);
+      if (entry) entries.push(entry);
+    }
+
+    cursor = snapshot.docs[snapshot.docs.length - 1];
+    if (snapshot.docs.length < limit) break;
+  }
+
+  return entries;
 }
 
 function getPublicAuthorName(profile: Record<string, unknown>, fallback = 'Atelier Member') {
@@ -1899,6 +2015,20 @@ app.get('/api/public/seller-collections', async (req: Request, res: Response) =>
     .map(doc => ({ id: doc.id, ...(doc.data() as Record<string, unknown>) })));
 });
 
+app.get('/api/public/seo/collections-sitemap.xml', async (_req: Request, res: Response) => {
+  try {
+    const entries = await getGoogleReadyCollectionSitemapEntries();
+    if (entries.length >= 50_000) {
+      console.error('Collection sitemap reached the 50,000 URL protocol limit.');
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=900, stale-while-revalidate=3600');
+    res.type('application/xml').send(buildCollectionImageSitemap(entries, 'https://www.fabsattire.com'));
+  } catch (error) {
+    console.error('Google-ready collection sitemap could not be generated.', error);
+    res.status(503).type('text/plain').send('Collection sitemap is temporarily unavailable.');
+  }
+});
+
 app.get('/api/marketplace/style-references', async (req: Request, res: Response) => {
   const requestedLimit = Number(req.query.limit);
   const limit = Number.isInteger(requestedLimit) ? Math.min(30, Math.max(1, requestedLimit)) : 15;
@@ -3501,6 +3631,101 @@ app.get('/api/public/share/style-references/:referenceId', async (req, res) => {
   } catch (error) {
     console.error('Unable to load public style-reference share metadata.', error);
     res.status(503).json({ error: 'Inspiration details are temporarily unavailable.', code: 'SHARE_METADATA_UNAVAILABLE' });
+  }
+});
+
+app.get('/api/public/share/collections/:handle/:collectionId', async (req, res) => {
+  const requestedHandle = String(req.params.handle || '').trim();
+  const collectionId = String(req.params.collectionId || '').trim();
+  if (!/^[a-z0-9._-]+$/i.test(requestedHandle) || !collectionId || collectionId.length > 128) {
+    res.status(400).json({ error: 'Choose a valid merchant collection.', code: 'INVALID_COLLECTION' });
+    return;
+  }
+
+  try {
+    const result = await findPublicSellerCollection(requestedHandle, collectionId);
+    if (!result) {
+      res.status(404).json({ error: 'This merchant collection is no longer available.', code: 'COLLECTION_NOT_FOUND' });
+      return;
+    }
+
+    const { collection, seller } = result;
+    const sellerHandle = getHandleSlug(String(seller.handle || ''));
+    const sellerName = listingText(seller.shop_name || seller.shopName || seller.name, 120) || 'Independent merchant';
+    const title = listingText(collection.title, 120);
+    const description = listingText(collection.description, 1000);
+    const imageUrls = getPublicCollectionImageUrls(getCollectionImageUrls(collection));
+    if (!title || imageUrls.length === 0) {
+      res.status(404).json({ error: 'This merchant collection is no longer available.', code: 'COLLECTION_NOT_FOUND' });
+      return;
+    }
+
+    const readiness = getCollectionIndexingReadiness({ title, description, imageUrls }, true);
+    const canonicalUrl = `https://www.fabsattire.com/@${sellerHandle}/collection/${encodeURIComponent(String(collection.id || collectionId))}`;
+    const sellerUrl = `https://www.fabsattire.com/@${sellerHandle}`;
+    const pageDescription = description || `Explore ${title}, a collection from ${sellerName} on Fabsattire.`;
+    const structuredData = readiness.isIndexable
+      ? {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: title,
+        description: pageDescription,
+        url: canonicalUrl,
+        image: imageUrls,
+        about: { '@type': 'Organization', name: sellerName, url: sellerUrl },
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: imageUrls.length,
+          itemListElement: imageUrls.map((imageUrl, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            item: {
+              '@type': 'ImageObject',
+              name: `${title} - Look ${index + 1}`,
+              contentUrl: imageUrl,
+            },
+          })),
+        },
+      }
+      : undefined;
+    const createdAtValue = collection.createdAt || collection.created_at;
+    const createdAt = typeof createdAtValue === 'string'
+      ? createdAtValue
+      : createdAtValue && typeof createdAtValue === 'object'
+        && 'toDate' in createdAtValue
+        && typeof (createdAtValue as { toDate?: unknown }).toDate === 'function'
+        ? (createdAtValue as { toDate: () => Date }).toDate().toISOString()
+        : '';
+
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    res.json({
+      collection: {
+        id: String(collection.id || collectionId),
+        sellerId: String(collection.sellerId || collection.seller_id || seller.id || ''),
+        title,
+        description,
+        imageUrls,
+        createdAt,
+      },
+      canonicalUrl,
+      indexable: readiness.isIndexable,
+      readiness,
+      seller: {
+        handle: sellerHandle,
+        name: sellerName,
+        ...(typeof (seller.avatar_url || seller.avatarUrl) === 'string'
+          ? { avatarUrl: String(seller.avatar_url || seller.avatarUrl) }
+          : {}),
+      },
+      title: `${title} by ${sellerName} | Fabsattire`,
+      description: pageDescription,
+      imageUrl: imageUrls[0],
+      imageAlt: `${title} collection by ${sellerName}`,
+      structuredData,
+    });
+  } catch (error) {
+    console.error('Unable to load public merchant collection metadata.', error);
+    res.status(503).json({ error: 'Merchant collection details are temporarily unavailable.', code: 'SHARE_METADATA_UNAVAILABLE' });
   }
 });
 

@@ -97,6 +97,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/@:handle/collection/:collectionId",
+      "destination": "/index.html"
+    },
+    {
       "source": "/@:handle",
       "destination": "/index.html"
     },

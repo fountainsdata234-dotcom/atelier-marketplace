@@ -14,3 +14,4 @@ Disallow: /messages/
 Disallow: /collections
 
 Sitemap: https://www.fabsattire.com/sitemap.xml
+Sitemap: https://www.fabsattire.com/sitemap-collections.xml

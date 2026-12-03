@@ -15,6 +15,7 @@ describe('app history navigation', () => {
   it('uses the Lumina query route and shared seller links', () => {
     expect(resolveAppView('/admin', '?lumina=1', { view: 'admin' })).toBe('lumina');
     expect(resolveAppView('/@maker/post/listing-1', '', null)).toBe('post');
+    expect(resolveAppView('/@maker/collection/collection-1', '', null)).toBe('collection');
     expect(resolveAppView('/', '?seller=maker&post=listing-1', null)).toBe('post');
     expect(resolveAppView('/inspiration/c3cb35e5-2d13-4e48-a7be-f8b8b31e25e0', '', null)).toBe('marketplace');
   });
