@@ -2349,7 +2349,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
 
               </article>
               {activeFeedView !== 'newest' && (postIndex + 1) % 12 === 0 && postIndex + 1 < visiblePosts.length && (Math.floor((postIndex + 1) / 6) % 3 !== 2) && (
-                <div className="sm:col-span-2 lg:col-span-3">
+                <div className="marketplace-feed-insert sm:col-span-2 lg:col-span-3">
                   <MarketplaceInterlude posts={visiblePosts} users={users} isDarkMode={isDarkMode} onSelectSeller={onSelectSeller} />
                 </div>
               )}
@@ -2359,7 +2359,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                 const collection = visibleSellerCollections[(discoveryBatch - 1) % Math.max(visibleSellerCollections.length, 1)];
                 const tailor = topTailors[(discoveryBatch - 1) % Math.max(topTailors.length, 1)];
                 return (
-                  <div className="sm:col-span-2 lg:col-span-3">
+                  <div className="marketplace-feed-insert sm:col-span-2 lg:col-span-3">
                     {discoveryBatch % 3 === 1 && category && (
                       <DiscoveryCarousel posts={category.posts} isDarkMode={isDarkMode} onSelectPost={openListing} />
                     )}
