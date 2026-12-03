@@ -17,6 +17,7 @@ interface PostDetailPageProps {
   onBack: () => void;
   onSelectPost: (post: ClothPost) => void;
   onSelectSeller: (seller: User) => void;
+  onMessage: (post: ClothPost) => void;
   onInquire: (post: ClothPost) => void;
   onShare: (post: ClothPost) => void;
   onView: (post: ClothPost) => void;
@@ -32,6 +33,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
   onBack,
   onSelectPost,
   onSelectSeller,
+  onMessage,
   onInquire,
   onShare,
   onView,
@@ -195,7 +197,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({
               {post.stockQuantity !== null && post.stockQuantity !== undefined && <><span>Available quantity</span><span className="text-right">{post.stockQuantity}</span></>}
             </div>}
             <div className="mt-5 flex gap-2">
-              <button type="button" onClick={() => onInquire(post)} className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-3 text-xs font-bold text-neutral-950 transition-colors hover:bg-amber-300"><MessageCircle className="h-4 w-4" /> Inquire</button>
+              {seller && !seller.isBlocked && currentUser?.id !== seller.id && <button type="button" onClick={() => onMessage(post)} disabled={currentUser?.isBlocked} className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-amber-400 px-4 py-3 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-400/10 disabled:cursor-not-allowed disabled:opacity-50"><MessageCircle className="h-4 w-4" /> Private chat</button>}
+              <button type="button" onClick={() => onInquire(post)} className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-3 text-xs font-bold text-neutral-950 transition-colors hover:bg-amber-300"><MessageCircle className="h-4 w-4" /> WhatsApp</button>
               <button type="button" onClick={() => onShare(post)} title="Share listing" aria-label="Share listing" className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border ${isDarkMode ? 'border-neutral-700 text-neutral-300 hover:bg-neutral-800' : 'border-neutral-300 text-neutral-700 hover:bg-neutral-100'}`}><Share2 className="h-4 w-4" /></button>
               <button type="button" onClick={() => { setIsReporting(open => !open); setReportMessage(null); }} title="Report listing" aria-label="Report listing" className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border ${isDarkMode ? 'border-neutral-700 text-neutral-300 hover:bg-neutral-800' : 'border-neutral-300 text-neutral-700 hover:bg-neutral-100'}`}><Flag className="h-4 w-4" /></button>
             </div>

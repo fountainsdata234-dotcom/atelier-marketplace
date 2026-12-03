@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Ban, MapPin, Phone, Search, Share2, Users, CheckCircle2, Grid3X3, Layers } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, MapPin, MessageCircle, Phone, Search, Share2, Users, CheckCircle2, Grid3X3, Layers } from 'lucide-react';
 import { ClothPost, SellerCollection, User } from '../types';
 import { buildCollectionShareUrl, getProfileInitials, getRoleLabel } from '../utils/profile';
 import { api } from '../services/api';
@@ -19,11 +19,12 @@ interface SellerProfilePageProps {
   isDarkMode: boolean;
   onBack: () => void;
   onShare: (seller: User) => void;
+  onMessage: (seller: User) => void;
   onToggleFollow: (seller: User) => void;
   onSelectPost: (post: ClothPost) => void;
 }
 
-export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, posts, featuredPostId, currentUser, onOpenAuth, isDarkMode, onBack, onShare, onToggleFollow, onSelectPost }) => {
+export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, posts, featuredPostId, currentUser, onOpenAuth, isDarkMode, onBack, onShare, onMessage, onToggleFollow, onSelectPost }) => {
   const profileVisitLoggedRef = useRef<string | null>(null);
   useEffect(() => {
     if (profileVisitLoggedRef.current === seller.id) return;
@@ -181,6 +182,7 @@ export const SellerProfilePage: React.FC<SellerProfilePageProps> = ({ seller, po
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={openCollection} className="inline-flex items-center gap-2 rounded-xl border border-amber-300/70 bg-neutral-950/75 px-4 py-2.5 text-xs font-bold text-amber-100 backdrop-blur-sm hover:bg-neutral-900">Open collection <ArrowRight className="h-4 w-4" /></button>
+              {currentUser?.id !== seller.id && <button type="button" onClick={() => onMessage(seller)} disabled={isBlocked || currentUser?.isBlocked} className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-neutral-950 hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"><MessageCircle className="h-4 w-4" /> Message privately</button>}
               {currentUser?.id !== seller.id && <button type="button" onClick={() => onToggleFollow(seller)} className="rounded-xl border border-amber-400/60 px-4 py-2.5 text-xs font-bold text-amber-200 hover:bg-amber-400/10">{currentUser && seller.followers?.includes(currentUser.id) ? 'Following' : 'Follow'}</button>}
               {currentUser?.id !== seller.id && <button type="button" onClick={toggleBlockSeller} disabled={isSavingBlock || currentUser?.isBlocked} aria-pressed={isBlocked} className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"><Ban className="h-4 w-4" />{isSavingBlock ? 'Saving…' : isBlocked ? 'Unblock seller' : 'Block seller'}</button>}
               <button type="button" onClick={() => onShare(seller)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-neutral-950 hover:bg-amber-300"><Share2 className="h-4 w-4" /> Share profile</button>
