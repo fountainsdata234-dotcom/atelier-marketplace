@@ -113,6 +113,104 @@ describe('merchant profile share links', () => {
     });
   });
 
+  describe('merchant collection indexing', () => {
+    it('resolves a collection URL to its public metadata endpoint', () => {
+      expect(getShareMetadataRequest(new URL('https://www.fabsattire.com/@indigo-house/collection/collection-1'))).toEqual({
+        apiPath: '/api/public/share/collections/indigo-house/collection-1',
+        canonicalUrl: 'https://www.fabsattire.com/@indigo-house/collection/collection-1',
+      });
+    });
+
+    it('adds indexing directives and safe structured data for a ready collection', () => {
+      const html = [
+        '<head>',
+        '<title>Fabsattire</title>',
+        '<meta name="robots" content="index, follow">',
+        '<meta name="googlebot" content="index, follow">',
+        '<meta name="description" content="Default description">',
+        '<meta property="og:title" content="Default title">',
+        '<meta property="og:description" content="Default description">',
+        '<meta property="og:url" content="https://www.fabsattire.com/">',
+        '<meta property="og:image" content="https://example.com/default.jpg">',
+        '<meta property="og:image:secure_url" content="https://example.com/default.jpg">',
+        '<meta property="og:image:alt" content="Default image">',
+        '<meta name="twitter:title" content="Default title">',
+        '<meta name="twitter:description" content="Default description">',
+        '<meta name="twitter:image" content="https://example.com/default.jpg">',
+        '<meta name="twitter:image:alt" content="Default image">',
+        '<link rel="canonical" href="https://www.fabsattire.com/">',
+        '</head>',
+      ].join('');
+      const structuredData = {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: '</script><img src=x>',
+      };
+
+      const updatedHtml = applyShareMetadata(html, {
+        title: 'The Indigo Edit | Fabsattire',
+        description: 'A complete collection of indigo garments and fabrics.',
+        imageUrl: 'https://images.example.com/indigo-cover.jpg',
+        imageAlt: 'The Indigo Edit collection',
+        indexable: true,
+        structuredData,
+      }, 'https://www.fabsattire.com/@indigo-house/collection/collection-1');
+
+      expect(updatedHtml).toContain('<meta name="robots" content="index,follow,max-image-preview:large">');
+      expect(updatedHtml).toContain('<meta name="googlebot" content="index,follow,max-image-preview:large">');
+      expect(updatedHtml).toContain('id="fabsattire-page-structured-data"');
+      expect(updatedHtml).toContain('\\u003c/script>');
+      expect(updatedHtml).not.toContain('</script><img src=x>');
+    });
+
+    it('prevents incomplete collections from being indexed', () => {
+      const html = '<head><meta name="robots" content="index, follow"><meta name="googlebot" content="index, follow"></head>';
+      const updatedHtml = applyShareMetadata(html, {
+        title: 'The Indigo Edit | Fabsattire',
+        description: 'Complete the collection details before search indexing.',
+        imageUrl: 'https://images.example.com/indigo-cover.jpg',
+        imageAlt: 'The Indigo Edit collection',
+        indexable: false,
+      }, 'https://www.fabsattire.com/@indigo-house/collection/collection-1');
+
+      expect(updatedHtml).toContain('<meta name="robots" content="noindex,follow">');
+      expect(updatedHtml).toContain('<meta name="googlebot" content="noindex,follow">');
+    });
+
+    it('marks incomplete collection routes noindex and returns 404 when the collection is gone', async () => {
+      const html = '<head><meta name="robots" content="index, follow"><meta name="googlebot" content="index, follow"></head>';
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/api/public/share/collections/')) return new Response('Not found', { status: 404 });
+        return new Response(html, { headers: { 'Content-Type': 'text/html' } });
+      }));
+
+      const response = await middleware(new Request('https://www.fabsattire.com/@indigo-house/collection/missing', {
+        headers: { Accept: '*/*' },
+      }));
+      const responseHtml = await response.text();
+
+      expect(response.status).toBe(404);
+      expect(responseHtml).toContain('<meta name="robots" content="noindex,follow">');
+      expect(responseHtml).toContain('<meta name="googlebot" content="noindex,follow">');
+    });
+
+    it('serves the generated collection image sitemap from the public SEO endpoint', async () => {
+      const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('<urlset></urlset>', {
+        headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+      }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const response = await middleware(new Request('https://www.fabsattire.com/sitemap-collections.xml', {
+        headers: { Accept: 'application/xml' },
+      }));
+
+      expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://atelier-marketplace.onrender.com/api/public/seo/collections-sitemap.xml');
+      expect(fetchMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ headers: { Accept: 'application/xml' } }));
+      expect(response.headers.get('Content-Type')).toContain('application/xml');
+      expect(await response.text()).toBe('<urlset></urlset>');
+    });
+  });
+
   it('serves the merchant profile picture as the social preview image', async () => {
     const imageUrl = 'https://images.example.com/merchant-avatar.jpg';
     const html = [

@@ -5,6 +5,8 @@ import { storageService } from '../services/storage';
 import { uploadUserImage } from '../services/mediaUpload';
 import { api } from '../services/api';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
+import { getCollectionIndexingReadiness } from '../utils/collectionIndexing';
+import { buildCollectionShareUrl } from '../utils/profile';
 import { PostImage } from './PostImage';
 import { getImageSizeError } from '../utils/mediaLimits';
 
@@ -433,7 +435,12 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
         <section className={`rounded-3xl border p-4 sm:p-5 ${isDarkMode ? 'bg-[#121316] border-neutral-800' : 'bg-white border-neutral-200 shadow-sm'}`}>
           <div className="mb-4 flex items-center gap-2 text-sm font-semibold"><Layers className="h-4 w-4 text-amber-400" /> Published collections</div>
           <div className="grid gap-4 md:grid-cols-2">
-            {sellerCollections.map((collection, index) => <article key={collection.id} className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950/30">
+            {sellerCollections.map((collection, index) => {
+              const searchReadiness = getCollectionIndexingReadiness(
+                collection,
+                Boolean(currentUser?.handle?.trim()) && currentUser?.isBlocked !== true,
+              );
+              return <article key={collection.id} className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950/30">
               <button
                 type="button"
                 onClick={() => void deleteSellerCollection(collection.id)}
@@ -444,8 +451,34 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
                 <Trash2 className="h-4 w-4" />
               </button>
               <div className="flex h-36 gap-0.5 overflow-x-auto bg-neutral-950">{collection.imageUrls.map(image => <PostImage key={image} src={image} alt="" className="h-full w-1/3 min-w-[33.333%]" />)}</div>
-              <div className="p-3"><h2 className="text-sm font-semibold">{collection.title}</h2><p className="mt-1 line-clamp-2 text-xs text-neutral-400">{collection.description || 'A curated seller collection.'}</p><p className="mt-2 text-[10px] text-amber-400">{collection.imageUrls.length} gallery images</p>{index >= sellerCollectionLimit && <p className="mt-1 text-[10px] font-bold text-red-400">Disabled until promotion or more slots are purchased.</p>}</div>
-            </article>)}
+              <div className="p-3">
+                <h2 className="text-sm font-semibold">{collection.title}</h2>
+                <p className="mt-1 line-clamp-2 text-xs text-neutral-400">{collection.description || 'A curated seller collection.'}</p>
+                <p className="mt-2 text-[10px] text-amber-400">{collection.imageUrls.length} gallery images</p>
+                <div className="mt-3 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3">
+                  <p className={`text-[11px] font-bold ${searchReadiness.isIndexable ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {searchReadiness.isIndexable ? 'Eligible for Google discovery' : 'Not ready for Google discovery'}
+                  </p>
+                  {searchReadiness.missingRequirements.length > 0 && (
+                    <ul className="mt-1 space-y-1 text-[10px] text-neutral-400">
+                      {searchReadiness.missingRequirements.map(requirement => <li key={requirement}>{requirement}</li>)}
+                    </ul>
+                  )}
+                  {currentUser?.handle && (
+                    <a
+                      href={buildCollectionShareUrl(window.location.origin, currentUser.handle, collection.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 inline-flex text-[10px] font-semibold text-amber-400 hover:text-amber-300"
+                    >
+                      Preview public page
+                    </a>
+                  )}
+                </div>
+                {index >= sellerCollectionLimit && <p className="mt-1 text-[10px] font-bold text-red-400">Disabled until promotion or more slots are purchased.</p>}
+              </div>
+            </article>;
+            })}
           </div>
         </section>
       )}

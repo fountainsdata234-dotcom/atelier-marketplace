@@ -13,6 +13,7 @@ import { ProfilePage } from './components/ProfilePage';
 const ArtisanDirectory = lazy(() => import('./components/ArtisanDirectory').then(module => ({ default: module.ArtisanDirectory })));
 const Marketplace = lazy(() => import('./components/Marketplace').then(module => ({ default: module.Marketplace })));
 const PostDetailPage = lazy(() => import('./components/PostDetailPage').then(module => ({ default: module.PostDetailPage })));
+const PublicSellerCollectionPage = lazy(() => import('./components/PublicSellerCollectionPage').then(module => ({ default: module.PublicSellerCollectionPage })));
 const TailorDashboard = lazy(() => import('./components/TailorDashboard').then(module => ({ default: module.TailorDashboard })));
 const AssistantPage = lazy(() => import('./components/AssistantPage').then(module => ({ default: module.AssistantPage })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
@@ -90,6 +91,7 @@ function updateBrowserHistory(view: string, path: string, replace = false) {
 
 export default function App() {
   const sharedPathMatch = window.location.pathname.match(/^\/@([^/]+)(?:\/post\/([^/]+))?$/i);
+  const publicCollectionRoute = /^\/@[^/]+\/collection\/[^/]+$/i.test(window.location.pathname);
   const routeParams = new URLSearchParams(window.location.search);
   const publicSellerRoute = Boolean(sharedPathMatch || routeParams.get('seller'));
   const publicPostRoute = Boolean(sharedPathMatch?.[2] || routeParams.get('post'));
@@ -644,7 +646,9 @@ export default function App() {
             ? 'dashboard'
             : 'marketplace';
         let nextView = currentViewRef.current;
-        if (publicSellerRoute) {
+        if (publicCollectionRoute) {
+          nextView = 'collection';
+        } else if (publicSellerRoute) {
           nextView = publicPostRoute ? 'post' : 'seller';
         } else if (event === 'INITIAL_SESSION') {
           const storedView = sessionStorage.getItem('fabsattire_active_view') || sessionStorage.getItem('fabrilux_active_view');
@@ -661,7 +665,7 @@ export default function App() {
         setCurrentView(nextView);
         if (event === 'INITIAL_SESSION') {
           const currentPath = window.location.pathname.replace(/\/$/, '') || '/';
-          const preserveUrl = publicSellerRoute || currentPath !== '/' || hasPasswordResetQuery();
+          const preserveUrl = publicCollectionRoute || publicSellerRoute || currentPath !== '/' || hasPasswordResetQuery();
           const nextPath = preserveUrl
             ? `${window.location.pathname}${window.location.search}${window.location.hash}`
             : getPathForView(nextView);
@@ -1476,6 +1480,18 @@ export default function App() {
           {currentView === 'profile' && currentUser && (
             <motion.div key="profile" initial={{ opacity: 0, x: '7%', rotateY: 2 }} animate={{ opacity: 1, x: 0, rotateY: 0 }} exit={{ opacity: 0, x: '-7%', rotateY: -2 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }} style={{ transformOrigin: 'left center', perspective: 1200 }}>
               <ProfilePage currentUser={currentUser} isDarkMode={isDarkMode} onNavigate={navigateToView} onLogout={handleLogout} />
+            </motion.div>
+          )}
+
+          {currentView === 'collection' && (
+            <motion.div
+              key={window.location.pathname}
+              initial={{ opacity: 0, x: '7%' }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: '-7%' }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <PublicSellerCollectionPage isDarkMode={isDarkMode} />
             </motion.div>
           )}
 

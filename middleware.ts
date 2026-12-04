@@ -8,6 +8,8 @@ interface ShareMetadata {
   description: string;
   imageUrl: string;
   imageAlt: string;
+  indexable?: boolean;
+  structuredData?: Record<string, unknown>;
   imageType?: string;
   imageWidth?: number;
   imageHeight?: number;
@@ -60,6 +62,15 @@ function removeMetaTag(html: string, key: string): string {
   return html.replace(pattern, '');
 }
 
+function replaceStructuredData(html: string, data: Record<string, unknown>): string {
+  const json = JSON.stringify(data).replace(/</g, '\\u003c');
+  const script = `<script id="fabsattire-page-structured-data" type="application/ld+json">${json}</script>`;
+  const pattern = /<script\b(?=[^>]*\bid=["']fabsattire-page-structured-data["'])[^>]*>[\s\S]*?<\/script>\s*/i;
+  return pattern.test(html)
+    ? html.replace(pattern, script)
+    : html.replace(/<\/head>/i, `${script}</head>`);
+}
+
 export function applyShareMetadata(html: string, metadata: ShareMetadata, canonicalUrl: string): string {
   let imageUrl: URL;
   try {
@@ -94,6 +105,12 @@ export function applyShareMetadata(html: string, metadata: ShareMetadata, canoni
   updated = replaceMetaContent(updated, 'twitter:description', metadata.description);
   updated = replaceMetaContent(updated, 'twitter:image', imageUrl.href);
   updated = replaceMetaContent(updated, 'twitter:image:alt', metadata.imageAlt);
+  if (typeof metadata.indexable === 'boolean') {
+    const robots = metadata.indexable ? 'index,follow,max-image-preview:large' : 'noindex,follow';
+    updated = replaceMetaContent(updated, 'robots', robots);
+    updated = replaceMetaContent(updated, 'googlebot', robots);
+  }
+  if (metadata.structuredData) updated = replaceStructuredData(updated, metadata.structuredData);
   updated = updated.replace(
     /<link\b(?=[^>]*\brel=["']canonical["'])[^>]*>/i,
     tag => tag.replace(/\bhref=(["'])(.*?)\1/i, (_match, quote: string) => `href=${quote}${escapeHtml(canonicalUrl)}${quote}`),
@@ -102,6 +119,22 @@ export function applyShareMetadata(html: string, metadata: ShareMetadata, canoni
 }
 
 export function getShareMetadataRequest(requestUrl: URL): { apiPath: string; canonicalUrl: string } | null {
+  const collectionMatch = requestUrl.pathname.match(/^\/@([^/]+)\/collection\/([^/]+)$/i);
+  if (collectionMatch) {
+    let handle: string;
+    let collectionId: string;
+    try {
+      handle = decodeURIComponent(collectionMatch[1]);
+      collectionId = decodeURIComponent(collectionMatch[2]);
+    } catch {
+      return null;
+    }
+    return {
+      apiPath: `/api/public/share/collections/${encodeURIComponent(handle)}/${encodeURIComponent(collectionId)}`,
+      canonicalUrl: `${requestUrl.origin}${requestUrl.pathname}`,
+    };
+  }
+
   const profileMatch = requestUrl.pathname.match(/^\/@([^/]+)$/i);
   if (profileMatch) {
     let handle: string;
@@ -150,8 +183,8 @@ export function getShareMetadataRequest(requestUrl: URL): { apiPath: string; can
 
 async function getShareMetadata(
   shareRequest: ReturnType<typeof getShareMetadataRequest>,
-): Promise<ShareMetadata | null> {
-  if (!shareRequest) return null;
+): Promise<{ metadata: ShareMetadata | null; notFound: boolean }> {
+  if (!shareRequest) return { metadata: null, notFound: false };
 
   try {
     const metadataUrl = new URL(shareRequest.apiPath, SHARE_METADATA_API_ORIGIN);
@@ -161,11 +194,11 @@ async function getShareMetadata(
     });
     if (!response.ok) {
       if (response.status >= 500) console.error('Share metadata service returned an error.', response.status);
-      return null;
+      return { metadata: null, notFound: response.status === 400 || response.status === 404 };
     }
 
     const data: unknown = await response.json();
-    if (!data || typeof data !== 'object') return null;
+    if (!data || typeof data !== 'object') return { metadata: null, notFound: false };
 
     const record = data as Record<string, unknown>;
     if (typeof record.title !== 'string'
@@ -173,26 +206,33 @@ async function getShareMetadata(
       || typeof record.imageUrl !== 'string'
       || typeof record.imageAlt !== 'string') {
       console.error('Share metadata service returned an invalid response.');
-      return null;
+      return { metadata: null, notFound: false };
     }
 
     return {
-      title: record.title,
-      description: record.description,
-      imageUrl: record.imageUrl,
-      imageAlt: record.imageAlt,
-      ...(typeof record.imageType === 'string' ? { imageType: record.imageType } : {}),
-      ...(typeof record.imageWidth === 'number' ? { imageWidth: record.imageWidth } : {}),
-      ...(typeof record.imageHeight === 'number' ? { imageHeight: record.imageHeight } : {}),
+      notFound: false,
+      metadata: {
+        title: record.title,
+        description: record.description,
+        imageUrl: record.imageUrl,
+        imageAlt: record.imageAlt,
+        ...(typeof record.indexable === 'boolean' ? { indexable: record.indexable } : {}),
+        ...(record.structuredData && typeof record.structuredData === 'object'
+          ? { structuredData: record.structuredData as Record<string, unknown> }
+          : {}),
+        ...(typeof record.imageType === 'string' ? { imageType: record.imageType } : {}),
+        ...(typeof record.imageWidth === 'number' ? { imageWidth: record.imageWidth } : {}),
+        ...(typeof record.imageHeight === 'number' ? { imageHeight: record.imageHeight } : {}),
+      },
     };
   } catch (error) {
     console.error('Unable to load share metadata.', error);
-    return null;
+    return { metadata: null, notFound: false };
   }
 }
 
 export const config = {
-  matcher: ['/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?!html$)[^/]+$).*)'],
+  matcher: ['/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?!html$|xml$)[^/]+$).*)'],
 };
 
 export default async function middleware(request: Request) {
@@ -209,11 +249,40 @@ export default async function middleware(request: Request) {
   }
 
   const requestUrl = new URL(request.url);
+  if (requestUrl.pathname === '/sitemap-collections.xml') {
+    try {
+      const sitemapResponse = await fetch(new URL('/api/public/seo/collections-sitemap.xml', SHARE_METADATA_API_ORIGIN), {
+        method: request.method,
+        headers: { Accept: 'application/xml' },
+        signal: AbortSignal.timeout(8000),
+      });
+      const sitemapHeaders = new Headers(sitemapResponse.headers);
+      sitemapHeaders.set('Content-Security-Policy', csp);
+      if (!sitemapHeaders.has('Content-Type')) sitemapHeaders.set('Content-Type', 'application/xml; charset=utf-8');
+      return new Response(request.method === 'HEAD' ? null : sitemapResponse.body, {
+        status: sitemapResponse.status,
+        statusText: sitemapResponse.statusText,
+        headers: sitemapHeaders,
+      });
+    } catch (error) {
+      console.error('Collection sitemap could not be loaded.', error);
+      return new Response('Collection sitemap is temporarily unavailable.', {
+        status: 503,
+        headers: {
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': csp,
+          'Content-Type': 'text/plain; charset=utf-8',
+        },
+      });
+    }
+  }
+
   const isPostShareRoute = /^\/@[^/]+\/post\/[^/]+$/i.test(requestUrl.pathname);
   const isProfileShareRoute = /^\/@[^/]+$/i.test(requestUrl.pathname);
+  const isCollectionShareRoute = /^\/@[^/]+\/collection\/[^/]+$/i.test(requestUrl.pathname);
   const isStyleReferenceShareRoute = /^\/inspiration\/[0-9a-f-]{36}$/i.test(requestUrl.pathname)
     || (requestUrl.pathname === '/marketplace' && requestUrl.searchParams.has('inspiration'));
-  if (!accept.includes('text/html') && !isProfileShareRoute && !isPostShareRoute && !isStyleReferenceShareRoute) {
+  if (!accept.includes('text/html') && !isProfileShareRoute && !isPostShareRoute && !isCollectionShareRoute && !isStyleReferenceShareRoute) {
     return next({ headers: { 'Content-Security-Policy': csp } });
   }
 
@@ -250,7 +319,15 @@ export default async function middleware(request: Request) {
 
   const html = await originResponse.text();
   const shareMetadataRequest = getShareMetadataRequest(requestUrl);
-  const shareMetadata = await getShareMetadata(shareMetadataRequest);
+  const { metadata: shareMetadata, notFound } = await getShareMetadata(shareMetadataRequest);
+  if (isCollectionShareRoute && !shareMetadata) {
+    const noIndexHtml = replaceMetaContent(replaceMetaContent(html, 'robots', 'noindex,follow'), 'googlebot', 'noindex,follow');
+    return new Response(injectNonce(noIndexHtml, nonce), {
+      status: notFound ? 404 : 503,
+      statusText: notFound ? 'Not Found' : 'Service Unavailable',
+      headers,
+    });
+  }
   const pageHtml = shareMetadata
     ? applyShareMetadata(html, shareMetadata, shareMetadataRequest?.canonicalUrl || `${requestUrl.origin}${requestUrl.pathname}`)
     : html;

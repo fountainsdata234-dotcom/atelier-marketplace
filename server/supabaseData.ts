@@ -384,14 +384,24 @@ export async function getSellerCollections(userId: string): Promise<ProfileRecor
 }
 
 export async function getAllSellerCollections(limit = 200): Promise<ProfileRecord[]> {
-  const { data, error } = await requireClient()
-    .from('seller_collections')
-    .select('*, seller:profiles!seller_collections_seller_id_fkey!inner(is_blocked,role,name,handle,shop_name)')
-    .eq('seller.is_blocked', false)
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) throw normalizeError(error);
-  return data || [];
+  const maxRows = Math.min(50_000, Math.max(0, Math.floor(limit)));
+  const pageSize = 1_000;
+  const collections: ProfileRecord[] = [];
+
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const end = Math.min(offset + pageSize, maxRows) - 1;
+    const { data, error } = await requireClient()
+      .from('seller_collections')
+      .select('*, seller:profiles!seller_collections_seller_id_fkey!inner(is_blocked,role,name,handle,shop_name)')
+      .eq('seller.is_blocked', false)
+      .order('created_at', { ascending: false })
+      .range(offset, end);
+    if (error) throw normalizeError(error);
+    collections.push(...(data || []));
+    if (!data || data.length < end - offset + 1) break;
+  }
+
+  return collections;
 }
 
 export async function removeUserFromFollowers(userId: string): Promise<void> {
