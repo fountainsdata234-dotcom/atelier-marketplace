@@ -1,10 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import sharp from 'sharp';
 import middleware, { applyShareMetadata, getShareMetadataRequest } from './middleware';
 
 const referenceId = 'c3cb35e5-2d13-4e48-a7be-f8b8b31e25e0';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('site-wide social preview image', () => {
+  it('uses the compact, correctly sized Fabsattire showcase image', async () => {
+    const [html, image] = await Promise.all([
+      readFile(new URL('./index.html', import.meta.url), 'utf8'),
+      readFile(new URL('./public/assets/fabsattire-social-preview-v1.jpg', import.meta.url)),
+    ]);
+    const imageUrl = 'https://www.fabsattire.com/assets/fabsattire-social-preview-v1.jpg';
+    const metadata = await sharp(image).metadata();
+
+    expect(html).toContain(`<meta property="og:image" content="${imageUrl}" />`);
+    expect(html).toContain(`<meta name="twitter:image" content="${imageUrl}" />`);
+    expect(metadata).toMatchObject({ format: 'jpeg', width: 1200, height: 630 });
+    expect(image.byteLength).toBeLessThan(300 * 1024);
+  });
 });
 
 describe('style inspiration share links', () => {
