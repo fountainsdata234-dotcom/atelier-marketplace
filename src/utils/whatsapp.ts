@@ -1,13 +1,14 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import type { CountryCode } from 'libphonenumber-js';
 
 export const FABSATTIRE_WHATSAPP_NUMBER = '+2348029772375';
 
-export const normalizeWhatsAppNumber = (phone: string): string | undefined => {
+export const normalizeWhatsAppNumber = (phone: string, defaultCountry?: CountryCode): string | undefined => {
   const trimmedPhone = phone.trim();
   const internationalPhone = trimmedPhone.startsWith('00')
     ? `+${trimmedPhone.slice(2)}`
     : trimmedPhone;
-  const parsedPhone = parsePhoneNumberFromString(internationalPhone);
+  const parsedPhone = parsePhoneNumberFromString(internationalPhone, defaultCountry);
   return parsedPhone?.isValid() ? parsedPhone.number : undefined;
 };
 

@@ -31,4 +31,9 @@ describe('normalizeWhatsAppNumber', () => {
     expect(normalizeWhatsAppNumber('not a phone number')).toBeUndefined();
     expect(normalizeWhatsAppNumber('08030001111')).toBeUndefined();
   });
+
+  it('normalizes local numbers using the selected country', () => {
+    expect(normalizeWhatsAppNumber('0803 000 1111', 'NG')).toBe('+2348030001111');
+    expect(normalizeWhatsAppNumber('020 7946 0958', 'GB')).toBe('+442079460958');
+  });
 });
