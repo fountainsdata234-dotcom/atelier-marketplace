@@ -453,6 +453,7 @@ export default function App() {
   const [directMessageOpen, setDirectMessageOpen] = useState(false);
   const [directMessageRecipient, setDirectMessageRecipient] = useState<User | null>(null);
   const [directMessagePost, setDirectMessagePost] = useState<ClothPost | null>(null);
+  const [pendingDirectMessage, setPendingDirectMessage] = useState<{ recipient: User; post: ClothPost | null } | null>(null);
 
   // Social Share Modal
   const [socialShareOpen, setSocialShareOpen] = useState(false);
@@ -1142,6 +1143,18 @@ export default function App() {
     setAuthModalOpen(true);
   };
 
+  const handleStartPrivateMessage = (recipient: User, post: ClothPost | null = null) => {
+    if (currentUser?.id === recipient.id || currentUser?.isBlocked) return;
+    if (!currentUser) {
+      setPendingDirectMessage({ recipient, post });
+      handleOpenAuthWithRole('buyer');
+      return;
+    }
+    setDirectMessageRecipient(recipient);
+    setDirectMessagePost(post);
+    setDirectMessageOpen(true);
+  };
+
   const handleAuthSuccess = (user: User) => {
     currentUserRef.current = user;
     setCurrentUser(user);
@@ -1152,6 +1165,14 @@ export default function App() {
         : 'marketplace';
     setCurrentView(view);
     updateBrowserHistory(view, getPathForView(view), true);
+    if (pendingDirectMessage) {
+      if (user.id !== pendingDirectMessage.recipient.id && !user.isBlocked) {
+        setDirectMessageRecipient(pendingDirectMessage.recipient);
+        setDirectMessagePost(pendingDirectMessage.post);
+        setDirectMessageOpen(true);
+      }
+      setPendingDirectMessage(null);
+    }
   };
 
   const handleLogout = () => {
@@ -1159,6 +1180,10 @@ export default function App() {
     storageService.setCurrentUser(null);
     currentUserRef.current = null;
     setCurrentUser(null);
+    setPendingDirectMessage(null);
+    setDirectMessageRecipient(null);
+    setDirectMessagePost(null);
+    setDirectMessageOpen(false);
     setCurrentView('landing');
     updateBrowserHistory('landing', getPathForView('landing'), true);
   };
@@ -1434,6 +1459,10 @@ export default function App() {
                 }}
                 onSelectPost={handleSelectPost}
                 onSelectSeller={handleSelectSeller}
+                onMessage={post => {
+                  const seller = users.find(user => user.id === post.authorId);
+                  if (seller) handleStartPrivateMessage(seller, post);
+                }}
                 onInquire={handleContactSeller}
                 onShare={handleSharePost}
                 onView={handleRecordPostView}
@@ -1497,7 +1526,7 @@ export default function App() {
 
           {currentView === 'seller' && sharedSeller && (
             <motion.div className="mobile-detail-sheet" key="seller" initial={{ opacity: 0, x: isMobileInstallDevice ? 0 : '7%', y: isMobileInstallDevice ? '8%' : 0, scale: isMobileInstallDevice ? 0.985 : 1, rotateY: isMobileInstallDevice ? 0 : 2 }} animate={{ opacity: 1, x: 0, y: 0, scale: 1, rotateY: 0 }} exit={{ opacity: 0, x: isMobileInstallDevice ? 0 : '-7%', y: isMobileInstallDevice ? '4%' : 0, scale: isMobileInstallDevice ? 0.985 : 1, rotateY: isMobileInstallDevice ? 0 : -2 }} transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.72 }} style={{ transformOrigin: 'left center', perspective: 1200 }}>
-              <SellerProfilePage seller={sharedSeller} posts={posts} featuredPostId={sharedPostId} currentUser={currentUser} onOpenAuth={() => handleOpenAuthWithRole('buyer')} isDarkMode={isDarkMode} onBack={() => navigateToView('marketplace')} onShare={handleShareTailorProfile} onToggleFollow={handleToggleFollow} onSelectPost={handleSelectPost} />
+              <SellerProfilePage seller={sharedSeller} posts={posts} featuredPostId={sharedPostId} currentUser={currentUser} onOpenAuth={() => handleOpenAuthWithRole('buyer')} isDarkMode={isDarkMode} onBack={() => navigateToView('marketplace')} onShare={handleShareTailorProfile} onMessage={seller => handleStartPrivateMessage(seller)} onToggleFollow={handleToggleFollow} onSelectPost={handleSelectPost} />
             </motion.div>
           )}
 
@@ -1670,7 +1699,10 @@ export default function App() {
       {authModalOpen && <Suspense fallback={null}>
         <AuthModal
           isOpen
-          onClose={() => setAuthModalOpen(false)}
+          onClose={() => {
+            setAuthModalOpen(false);
+            setPendingDirectMessage(null);
+          }}
           defaultRole={authDefaultRole}
           onSuccess={handleAuthSuccess}
           isDarkMode={isDarkMode}

@@ -4,6 +4,19 @@ import { X, Send, MessageSquare, Phone, User as UserIcon, Scissors, ArrowLeft, C
 import { User, DirectMessage, ClothPost, AppNotification } from '../types';
 import { storageService } from '../services/storage';
 import { api } from '../services/api';
+import { buildGuidedInquiryMessage } from '../utils/guidedInquiry';
+import { safeCustomerErrorMessage } from '../utils/customerMessages';
+
+const renderMessageContent = (content: string): React.ReactNode[] => content.split(/(https:\/\/[^\s]+)/g).map((part, index) => {
+  if (!part.startsWith('https://')) return part;
+  try {
+    const url = new URL(part);
+    if (url.protocol !== 'https:') return part;
+    return <a key={`${index}-${url.href}`} href={url.href} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-2">{part}</a>;
+  } catch {
+    return part;
+  }
+});
 
 interface DirectMessagingProps {
   currentUser: User;
@@ -23,7 +36,13 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [activePartner, setActivePartner] = useState<User | null>(initialRecipient || null);
   const [inputText, setInputText] = useState('');
-  const [activeTab, setActiveTab] = useState<'conversations' | 'announcements'>('announcements');
+  const [activeTab, setActiveTab] = useState<'conversations' | 'announcements'>(initialRecipient ? 'conversations' : 'announcements');
+  const [guidedRequest, setGuidedRequest] = useState('');
+  const [guidedInspiration, setGuidedInspiration] = useState('');
+  const [guidedTiming, setGuidedTiming] = useState('');
+  const [guidedBudget, setGuidedBudget] = useState('');
+  const [sendError, setSendError] = useState('');
+  const [isSending, setIsSending] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [inboxError, setInboxError] = useState('');
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -125,22 +144,50 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
   // Send message handler
   const handleSendMessage = async (textToSend?: string) => {
     const text = textToSend || inputText;
-    if (!text.trim() || !activePartner) return;
+    if (!text.trim() || !activePartner || isSending) return;
+    setSendError('');
+    setIsSending(true);
+    try {
+      const newMsg = await api.sendMessage({
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        senderRole: currentUser.role,
+        recipientId: activePartner.id,
+        recipientName: activePartner.name,
+        postId: selectedPost?.id,
+        postTitle: selectedPost?.title,
+        content: text.trim(),
+      });
 
-    const newMsg = await api.sendMessage({
-      senderId: currentUser.id,
-      senderName: currentUser.name,
-      senderRole: currentUser.role,
-      recipientId: activePartner.id,
-      recipientName: activePartner.name,
-      postId: selectedPost?.id,
-      postTitle: selectedPost?.title,
-      content: text.trim(),
-    });
-
-    setAllMessages(prev => [...prev, newMsg]);
-    setInputText('');
+      setAllMessages(prev => [...prev, newMsg]);
+      setInputText('');
+    } catch (error) {
+      setSendError(safeCustomerErrorMessage(error, "Your message couldn't be sent. Please try again."));
+    } finally {
+      setIsSending(false);
+    }
   };
+
+  const handleDraftGuidedMessage = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!activePartner || !guidedRequest.trim()) return;
+    setInputText(buildGuidedInquiryMessage({
+      recipientName: activePartner.shopName || activePartner.name,
+      listingTitle: selectedPost?.title,
+      request: guidedRequest,
+      inspiration: guidedInspiration,
+      timing: guidedTiming,
+      budget: guidedBudget,
+    }));
+  };
+
+  const guideSurface = isDarkMode
+    ? 'border-neutral-700/70 bg-neutral-900/40'
+    : 'border-neutral-200 bg-neutral-50';
+  const guideLabel = isDarkMode ? 'text-neutral-300' : 'text-neutral-700';
+  const guideField = isDarkMode
+    ? 'border-neutral-700 bg-neutral-950/70 text-neutral-100 placeholder:text-neutral-500'
+    : 'border-neutral-300 bg-white text-neutral-900 placeholder:text-neutral-400';
 
   const openPartnerWhatsApp = () => {
     if (!activePartner?.whatsappNumber) return;
@@ -316,10 +363,65 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
             {/* Messages Scroll Area */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {messages.length === 0 ? (
-                <div className="text-center py-12 text-xs text-neutral-400 space-y-3">
+                <div className="mx-auto w-full max-w-xl py-6 text-xs text-neutral-400">
                   <Scissors className="w-8 h-8 text-amber-500/50 mx-auto" />
-                  <p>Start your custom tailoring inquiry with {activePartner.name}.</p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 max-w-md mx-auto pt-2">
+                  <p className="mt-3 text-center">Start a private conversation with {activePartner.shopName || activePartner.name}. Share only what you are comfortable discussing.</p>
+                  <form onSubmit={handleDraftGuidedMessage} className={`mt-5 space-y-3 rounded-2xl border p-4 ${guideSurface}`}>
+                    <p className={isDarkMode ? 'font-semibold text-neutral-200' : 'font-semibold text-neutral-800'}>Plan your first message <span className="font-normal text-neutral-500">(optional)</span></p>
+                    <label className="block space-y-1">
+                      <span className={`text-[11px] ${guideLabel}`}>What are you looking for? <span className="text-amber-400">*</span></span>
+                      <input
+                        required
+                        value={guidedRequest}
+                        onChange={event => setGuidedRequest(event.target.value)}
+                        maxLength={300}
+                        placeholder="For example, a fitted dress, suit, or a particular fabric"
+                        className={`w-full rounded-xl border px-3 py-2 text-xs focus:border-amber-500 focus:outline-none ${guideField}`}
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className={`text-[11px] ${guideLabel}`}>Design or inspiration <span className="text-neutral-500">(optional)</span></span>
+                      <textarea
+                        value={guidedInspiration}
+                        onChange={event => setGuidedInspiration(event.target.value)}
+                        maxLength={500}
+                        rows={2}
+                        placeholder="Describe the style, fabric, or details; you can also paste a shareable image link"
+                        className={`w-full resize-y rounded-xl border px-3 py-2 text-xs focus:border-amber-500 focus:outline-none ${guideField}`}
+                      />
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block space-y-1">
+                        <span className={`text-[11px] ${guideLabel}`}>When do you need it? <span className="text-neutral-500">(optional)</span></span>
+                        <input
+                          value={guidedTiming}
+                          onChange={event => setGuidedTiming(event.target.value)}
+                          maxLength={120}
+                          placeholder="A date or general timeframe"
+                          className={`w-full rounded-xl border px-3 py-2 text-xs focus:border-amber-500 focus:outline-none ${guideField}`}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className={`text-[11px] ${guideLabel}`}>Approximate budget <span className="text-neutral-500">(optional)</span></span>
+                        <input
+                          value={guidedBudget}
+                          onChange={event => setGuidedBudget(event.target.value)}
+                          maxLength={80}
+                          placeholder="For example, $100–150"
+                          className={`w-full rounded-xl border px-3 py-2 text-xs focus:border-amber-500 focus:outline-none ${guideField}`}
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={!guidedRequest.trim()}
+                      className="rounded-xl bg-amber-400 px-3 py-2 text-[11px] font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Draft message for review
+                    </button>
+                    <p className="text-[10px] leading-relaxed text-neutral-500">The draft goes into the message box so you can edit it before sending. Only paste image links you are comfortable sharing. You can also just write your own message.</p>
+                  </form>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
                     <button
                       onClick={() => handleSendMessage('Hello! Can you provide your measurement guidelines and turnaround time?')}
                       className="px-2.5 py-1 rounded-full text-[11px] bg-neutral-800 hover:bg-neutral-700 text-amber-300 border border-neutral-700"
@@ -327,10 +429,10 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
                       "Measurement guide?"
                     </button>
                     <button
-                      onClick={() => handleSendMessage('Hello! I would like to discuss a bespoke cut with premium Italian fabric.')}
+                      onClick={() => handleSendMessage('Hello! I would like to discuss a bespoke outfit using premium fabric.')}
                       className="px-2.5 py-1 rounded-full text-[11px] bg-neutral-800 hover:bg-neutral-700 text-amber-300 border border-neutral-700"
                     >
-                      "Order bespoke cut"
+                      "Bespoke outfit?"
                     </button>
                     <button
                       onClick={() => handleSendMessage('Hi, do you offer expedited delivery for weddings or special occasions?')}
@@ -357,7 +459,7 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
                             : 'bg-neutral-100 text-neutral-900 rounded-tl-xs border border-neutral-200'
                         }`}
                       >
-                        {m.content}
+                        {renderMessageContent(m.content)}
                       </div>
                       <span className="text-[9px] text-neutral-500 mt-1 font-mono px-1">
                         {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -371,27 +473,35 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
 
             {/* Input Bar */}
             <div className="p-3 sm:p-4 border-t border-neutral-800/60 bg-neutral-900/40">
+              {sendError && <p role="status" className="mb-2 text-[11px] text-red-300">{sendError}</p>}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   handleSendMessage();
                 }}
-                className="flex items-center gap-2"
+                className="flex items-end gap-2"
               >
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
-                  placeholder={`Message ${activePartner.name} about custom cut, sizing, fabrics...`}
-                  className="flex-1 px-4 py-2.5 text-xs rounded-xl bg-neutral-800/60 border border-neutral-700 focus:border-amber-500 focus:outline-none"
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault();
+                      void handleSendMessage();
+                    }
+                  }}
+                  aria-label={`Message ${activePartner.name}`}
+                  placeholder={`Message ${activePartner.name} about what you need...`}
+                  className="max-h-32 min-h-11 flex-1 resize-y px-4 py-2.5 text-xs rounded-xl bg-neutral-800/60 border border-neutral-700 focus:border-amber-500 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  disabled={!inputText.trim()}
+                  disabled={!inputText.trim() || isSending}
                   className="px-4 py-2.5 rounded-xl text-xs font-semibold text-neutral-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:shadow-md disabled:opacity-40 transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Send</span>
+                  <span className="hidden sm:inline">{isSending ? 'Sending' : 'Send'}</span>
                 </button>
               </form>
             </div>
