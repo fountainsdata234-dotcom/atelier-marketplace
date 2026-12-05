@@ -7,6 +7,12 @@ import {
   uploadCloudinaryImage,
 } from './cloudinaryMedia.js';
 import { replaceSellerNameInTitle } from '../src/utils/profile.js';
+import {
+  getActivityCategoryEventTypes,
+  matchesAdminActivityQuery,
+  sanitizeActivitySearch,
+  type AdminActivityCategory,
+} from '../src/utils/adminActivityLog.js';
 
 export type ProfileRecord = Record<string, unknown>;
 export type PostRecord = Record<string, unknown>;
@@ -283,25 +289,101 @@ export async function createAdminActivityLog(values: ProfileRecord): Promise<voi
 export async function getAdminActivityLogPage(options: {
   limit: number;
   cursor?: string;
-  eventType?: string;
+  startAt: string;
+  endAt: string;
+  category: AdminActivityCategory;
+  search: string;
 }): Promise<{ items: ProfileRecord[]; nextCursor: string | null; hasMore: boolean }> {
-  const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
-  let query = requireClient().from('admin_activity_log')
-    .select('*')
-    .gte('occurred_at', cutoff)
-    .order('id', { ascending: false })
-    .limit(options.limit + 1);
-  if (options.cursor) query = query.lt('id', options.cursor);
-  if (options.eventType) query = query.eq('event_type', options.eventType);
-  const { data, error } = await query;
+  const search = sanitizeActivitySearch(options.search);
+  const categoryEventTypes = getActivityCategoryEventTypes(options.category);
+  let cursor: { occurredAt: string; id: string } | undefined;
+  if (options.cursor) {
+    try {
+      const parsed = JSON.parse(Buffer.from(options.cursor, 'base64url').toString('utf8')) as Record<string, unknown>;
+      if (typeof parsed.occurredAt !== 'string'
+        || !Number.isFinite(Date.parse(parsed.occurredAt))
+        || new Date(parsed.occurredAt).toISOString() !== parsed.occurredAt
+        || typeof parsed.id !== 'string' || !/^\d+$/.test(parsed.id)) {
+        throw new Error('Invalid activity cursor.');
+      }
+      cursor = { occurredAt: parsed.occurredAt, id: parsed.id };
+    } catch {
+      throw new Error('Activity log cursor is invalid.');
+    }
+  }
+
+  const items: ProfileRecord[] = [];
+  let scanned = 0;
+  let scanCursor = cursor;
+  let hasMore = false;
+  let stopScanning = false;
+  const pageSize = 200;
+  const maximumScannedRows = 2_000;
+
+  while (!stopScanning && scanned < maximumScannedRows && items.length <= options.limit) {
+    const scanLimit = Math.min(pageSize, maximumScannedRows - scanned);
+    let query = requireClient().from('admin_activity_log')
+      .select('*')
+      .gte('occurred_at', options.startAt)
+      .lt('occurred_at', options.endAt)
+      .order('occurred_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(scanLimit);
+    if (categoryEventTypes) query = query.in('event_type', categoryEventTypes);
+    if (scanCursor) {
+      query = query.or(
+        `occurred_at.lt.${scanCursor.occurredAt},and(occurred_at.eq.${scanCursor.occurredAt},id.lt.${scanCursor.id})`,
+      );
+    }
+    const { data, error } = await query;
+    if (error) throw normalizeError(error);
+    const rows = data || [];
+    if (rows.length === 0) {
+      stopScanning = true;
+      break;
+    }
+
+    scanned += rows.length;
+    for (const row of rows) {
+      scanCursor = { occurredAt: String(row.occurred_at), id: String(row.id) };
+      if (matchesAdminActivityQuery(row, options.category, search)) items.push(row);
+      if (items.length > options.limit) {
+        hasMore = true;
+        stopScanning = true;
+        break;
+      }
+    }
+    if (!stopScanning && rows.length < scanLimit) stopScanning = true;
+  }
+
+  if (!hasMore && !stopScanning && scanned >= maximumScannedRows && scanCursor) hasMore = true;
+  const visibleItems = items.slice(0, options.limit);
+  const lastVisible = visibleItems[visibleItems.length - 1];
+  const nextCursor = hasMore
+    ? Buffer.from(JSON.stringify({
+        occurredAt: String(lastVisible?.occurred_at ?? scanCursor?.occurredAt ?? ''),
+        id: String(lastVisible?.id ?? scanCursor?.id ?? ''),
+      })).toString('base64url')
+    : null;
+  return { items: visibleItems, nextCursor, hasMore };
+}
+
+export async function deleteAdminActivityLogEntries(ids: string[]): Promise<number> {
+  const numericIds = ids.map(Number);
+  const { count, error } = await requireClient().from('admin_activity_log')
+    .delete({ count: 'exact' })
+    .in('id', numericIds);
   if (error) throw normalizeError(error);
-  const rows = data || [];
-  const items = rows.slice(0, options.limit);
-  return {
-    items,
-    nextCursor: rows.length > options.limit && items.length ? String(items[items.length - 1].id) : null,
-    hasMore: rows.length > options.limit,
-  };
+  return count ?? 0;
+}
+
+export async function deleteAdminActivityLogRange(startAt: string, endAt: string): Promise<number> {
+  const { count, error } = await requireClient().from('admin_activity_log')
+    .delete({ count: 'exact' })
+    .gte('occurred_at', startAt)
+    .lt('occurred_at', endAt);
+  if (error) throw normalizeError(error);
+  return count ?? 0;
 }
 
 export async function pruneAdminActivityLog(): Promise<number> {

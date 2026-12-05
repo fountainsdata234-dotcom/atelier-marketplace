@@ -1,13 +1,22 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Shield, Users, UserPlus, UserX, Ban, CheckCircle2, MessageSquare, Send, Edit3, Save, Phone, Clock, DollarSign, Bot, Scissors, Trash2, Search, X, Flag, Activity, Database, Cloud, Gauge, Camera, LoaderCircle } from 'lucide-react';
-import { User, ClothPost, AdminActivityLogPage, AdminPromoPlan, BroadcastMessage, ListingReport, MarketplaceAbuseFlag, MarketplaceStyleReferencePage } from '../types';
+import { User, ClothPost, AdminActivityLogFilters, AdminActivityLogPage, AdminPromoPlan, BroadcastMessage, ListingReport, MarketplaceAbuseFlag, MarketplaceStyleReferencePage } from '../types';
 import { storageService } from '../services/storage';
 import { api } from '../services/api';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 import { buildPostShareUrl } from '../utils/profile';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../utils/mediaLimits';
+import {
+  ADMIN_ACTIVITY_CATEGORIES,
+  describeAdminActivity,
+  formatAdminActivityTime,
+  getAdminActivityDateRange,
+  sanitizeActivitySearch,
+  type AdminActivityCategory,
+  type AdminActivityPeriod,
+} from '../utils/adminActivityLog';
 
 const LUMINA_WELCOME = "Hi? I’m Lumina ✨ What will you want me to help you with today, boss? 😂";
 type ProviderTelemetry = Awaited<ReturnType<typeof api.getProviderTelemetry>>;
@@ -133,6 +142,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityLoadingMore, setActivityLoadingMore] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const [activityDeleteStatus, setActivityDeleteStatus] = useState<string | null>(null);
+  const [activityDeleting, setActivityDeleting] = useState(false);
+  const [selectedActivityIds, setSelectedActivityIds] = useState<string[]>([]);
+  const [activitySearchDraft, setActivitySearchDraft] = useState('');
+  const [activityCategoryDraft, setActivityCategoryDraft] = useState<AdminActivityCategory>('all');
+  const [activityFiltersDirty, setActivityFiltersDirty] = useState(false);
+  const [activityPeriod, setActivityPeriod] = useState<AdminActivityPeriod>('30d');
+  const [activityMonth, setActivityMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [activityFrom, setActivityFrom] = useState('');
+  const [activityThrough, setActivityThrough] = useState('');
+  const [activityFilters, setActivityFilters] = useState<AdminActivityLogFilters>(() => ({
+    ...getAdminActivityDateRange('30d'),
+    search: '',
+    category: 'all',
+  }));
 
   const closeLumina = () => {
     if (isClosingLumina) return;
@@ -189,21 +216,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     let active = true;
     setActivityLoading(true);
     setActivityError(null);
-    void api.getAdminActivityLog()
+    setActivityPage(null);
+    setSelectedActivityIds([]);
+    void api.getAdminActivityLog(50, undefined, activityFilters)
       .then(page => { if (active) setActivityPage(page); })
       .catch(error => {
         if (active) setActivityError(safeCustomerErrorMessage(error, 'The activity log could not be loaded.'));
       })
       .finally(() => { if (active) setActivityLoading(false); });
     return () => { active = false; };
-  }, [activeTab]);
+  }, [activeTab, activityFilters]);
 
   const loadMoreActivity = async () => {
     if (!activityPage?.nextCursor || activityLoadingMore) return;
     setActivityLoadingMore(true);
     setActivityError(null);
     try {
-      const nextPage = await api.getAdminActivityLog(50, activityPage.nextCursor);
+      const nextPage = await api.getAdminActivityLog(50, activityPage.nextCursor, activityFilters);
       setActivityPage(current => current
         ? { ...nextPage, items: [...current.items, ...nextPage.items] }
         : nextPage);
@@ -211,6 +240,98 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setActivityError(safeCustomerErrorMessage(error, 'More activity could not be loaded.'));
     } finally {
       setActivityLoadingMore(false);
+    }
+  };
+
+  const applyActivityFilters = (event: React.FormEvent) => {
+    event.preventDefault();
+    try {
+      const range = getAdminActivityDateRange(activityPeriod, {
+        month: activityMonth,
+        from: activityFrom,
+        through: activityThrough,
+      });
+      setActivityError(null);
+      setActivityDeleteStatus(null);
+      setSelectedActivityIds([]);
+      setActivityFiltersDirty(false);
+      setActivityFilters({
+        ...range,
+        search: sanitizeActivitySearch(activitySearchDraft),
+        category: activityCategoryDraft,
+      });
+    } catch (error) {
+      setActivityError(error instanceof Error ? error.message : 'Choose a valid activity date range.');
+    }
+  };
+
+  const reloadActivityLog = async () => {
+    const page = await api.getAdminActivityLog(50, undefined, activityFilters);
+    setActivityPage(page);
+    setSelectedActivityIds([]);
+  };
+
+  const selectLoadedActivity = () => {
+    const ids = Array.from(new Set([
+      ...selectedActivityIds,
+      ...(activityPage?.items.map(entry => entry.id) || []),
+    ]));
+    if (ids.length > 500) {
+      setActivityError('Select no more than 500 activity records per deletion.');
+      return;
+    }
+    setActivityError(null);
+    setSelectedActivityIds(ids);
+  };
+
+  const deleteSelectedActivity = async () => {
+    if (!isSuperAdmin || !selectedActivityIds.length || activityDeleting) return;
+    if (!window.confirm(`Permanently delete ${selectedActivityIds.length} selected activity record${selectedActivityIds.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+
+    setActivityDeleting(true);
+    setActivityError(null);
+    setActivityDeleteStatus(null);
+    try {
+      const result = await api.deleteAdminActivityLog({ ids: selectedActivityIds });
+      setActivityDeleteStatus(`Deleted ${result.deletedCount} selected activity record${result.deletedCount === 1 ? '' : 's'}.`);
+      try {
+        await reloadActivityLog();
+      } catch (error) {
+        setActivityError(safeCustomerErrorMessage(error, 'The records were deleted, but the activity log could not be refreshed.'));
+      }
+    } catch (error) {
+      setActivityError(safeCustomerErrorMessage(error, 'The selected activity records could not be deleted.'));
+    } finally {
+      setActivityDeleting(false);
+    }
+  };
+
+  const deleteActivityDateRange = async () => {
+    if (!isSuperAdmin || activityDeleting) return;
+    const start = new Date(activityFilters.startAt);
+    const end = new Date(activityFilters.endAt);
+    const lastIncludedDay = new Date(end.getTime() - 1);
+    const rangeLabel = `${start.toLocaleDateString()} to ${lastIncludedDay.toLocaleDateString()}`;
+    if (!window.confirm(`Permanently delete every activity record in the selected date range (${rangeLabel})? This cannot be undone.`)) return;
+
+    setActivityDeleting(true);
+    setActivityError(null);
+    setActivityDeleteStatus(null);
+    try {
+      const result = await api.deleteAdminActivityLog({
+        startAt: activityFilters.startAt,
+        endAt: activityFilters.endAt,
+      });
+      setActivityDeleteStatus(`Deleted ${result.deletedCount} activity record${result.deletedCount === 1 ? '' : 's'} from ${rangeLabel}.`);
+      try {
+        await reloadActivityLog();
+      } catch (error) {
+        setActivityError(safeCustomerErrorMessage(error, 'The records were deleted, but the activity log could not be refreshed.'));
+      }
+    } catch (error) {
+      setActivityError(safeCustomerErrorMessage(error, 'Activity records in that date range could not be deleted.'));
+    } finally {
+      setActivityDeleting(false);
     }
   };
 
@@ -804,6 +925,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const activityToday = new Date();
+  const activityDateMax = `${activityToday.getFullYear()}-${String(activityToday.getMonth() + 1).padStart(2, '0')}-${String(activityToday.getDate()).padStart(2, '0')}`;
+  const activityRetentionStart = new Date(activityToday.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const activityDateMin = `${activityRetentionStart.getFullYear()}-${String(activityRetentionStart.getMonth() + 1).padStart(2, '0')}-${String(activityRetentionStart.getDate()).padStart(2, '0')}`;
+  const activityTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'your local timezone';
+
   return (
     <div className={`${isLuminaPage ? `fixed inset-0 z-[80] overflow-y-auto px-3 py-3 sm:p-6 ${isClosingLumina ? 'lumina-collapse' : 'lumina-expand'}` : 'relative z-10 w-full px-4 py-6 sm:px-6 lg:px-8'} space-y-8`}>
       {/* Admin Top Banner */}
@@ -1160,15 +1287,97 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <header className="mb-5 flex flex-col gap-3 border-b border-neutral-800/60 pb-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="flex items-center gap-2 text-xl font-serif font-bold"><Activity className="h-5 w-5 text-amber-400" /> Site activity</h2>
-              <p className="mt-1 text-xs text-neutral-500">Recorded site and admin actions, including post links and WhatsApp contact controls. Logs are retained for 90 days.</p>
+              <p className="mt-1 text-xs text-neutral-500">Each entry explains who acted and what they did. Times are shown in {activityTimeZone}; hover a time to see UTC. Logs are retained for 90 days.</p>
             </div>
-            <span className="text-xs text-neutral-500">{activityPage?.items.length || 0} recent events loaded</span>
+            <span className="text-xs text-neutral-500">{activityPage?.items.length || 0} matching events loaded</span>
           </header>
           {activityError && <p role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{activityError}</p>}
+          {activityDeleteStatus && <p role="status" className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">{activityDeleteStatus}</p>}
+          <form onSubmit={applyActivityFilters} className={`mb-5 grid grid-cols-1 gap-3 rounded-2xl border p-3 sm:grid-cols-2 lg:grid-cols-6 ${isDarkMode ? 'border-neutral-800 bg-neutral-950/50' : 'border-neutral-200 bg-neutral-50'}`}>
+            <label className="block min-w-0 lg:col-span-2">
+              <span className="mb-1 block text-[11px] font-semibold text-neutral-500">Search person, action, or post</span>
+              <input
+                type="search"
+                value={activitySearchDraft}
+                onChange={event => {
+                  setActivitySearchDraft(event.target.value);
+                  setActivityFiltersDirty(true);
+                }}
+                maxLength={100}
+                placeholder="e.g. Ama, viewed, kente"
+                className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500 ${isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white' : 'border-neutral-300 bg-white text-neutral-900'}`}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold text-neutral-500">Activity type</span>
+              <select value={activityCategoryDraft} onChange={event => {
+                setActivityCategoryDraft(event.target.value as AdminActivityCategory);
+                setActivityFiltersDirty(true);
+              }} className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500 ${isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white' : 'border-neutral-300 bg-white text-neutral-900'}`}>
+                {ADMIN_ACTIVITY_CATEGORIES.map(category => <option key={category.value} value={category.value}>{category.label}</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold text-neutral-500">Date range</span>
+              <select value={activityPeriod} onChange={event => {
+                setActivityPeriod(event.target.value as AdminActivityPeriod);
+                setActivityFiltersDirty(true);
+              }} className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500 ${isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white' : 'border-neutral-300 bg-white text-neutral-900'}`}>
+                <option value="24h">Last 24 hours</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="month">Specific month</option>
+                <option value="custom">Custom dates</option>
+              </select>
+            </label>
+            {activityPeriod === 'month' && (
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-semibold text-neutral-500">Month</span>
+                <input type="month" value={activityMonth} min={activityDateMin.slice(0, 7)} max={activityDateMax.slice(0, 7)} onChange={event => {
+                  setActivityMonth(event.target.value);
+                  setActivityFiltersDirty(true);
+                }} className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500 ${isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white' : 'border-neutral-300 bg-white text-neutral-900'}`} />
+              </label>
+            )}
+            {activityPeriod === 'custom' && (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold text-neutral-500">From</span>
+                  <input type="date" value={activityFrom} min={activityDateMin} max={activityDateMax} onChange={event => {
+                    setActivityFrom(event.target.value);
+                    setActivityFiltersDirty(true);
+                  }} className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500 ${isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white' : 'border-neutral-300 bg-white text-neutral-900'}`} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold text-neutral-500">Through</span>
+                  <input type="date" value={activityThrough} min={activityDateMin} max={activityDateMax} onChange={event => {
+                    setActivityThrough(event.target.value);
+                    setActivityFiltersDirty(true);
+                  }} className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500 ${isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white' : 'border-neutral-300 bg-white text-neutral-900'}`} />
+                </label>
+              </>
+            )}
+            <div className="flex items-end">
+              <button type="submit" className="min-h-10 w-full rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-black transition hover:bg-amber-400">Apply filters</button>
+            </div>
+          </form>
+          {isSuperAdmin && (
+            <div className={`mb-4 flex flex-col gap-3 rounded-2xl border p-3 sm:flex-row sm:items-center sm:justify-between ${isDarkMode ? 'border-neutral-800 bg-neutral-950/50' : 'border-neutral-200 bg-neutral-50'}`}>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={!activityPage?.items.length || activityDeleting} onClick={selectLoadedActivity} className="min-h-9 rounded-lg border border-neutral-700 px-3 py-2 text-xs font-semibold text-neutral-300 transition hover:border-amber-500/50 disabled:opacity-40">Select loaded</button>
+                <button type="button" disabled={!selectedActivityIds.length || activityDeleting} onClick={() => setSelectedActivityIds([])} className="min-h-9 rounded-lg border border-neutral-700 px-3 py-2 text-xs font-semibold text-neutral-300 transition hover:border-amber-500/50 disabled:opacity-40">Clear selection</button>
+                <button type="button" disabled={!selectedActivityIds.length || activityDeleting} onClick={() => void deleteSelectedActivity()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-500/40 px-3 py-2 text-xs font-bold text-red-300 transition hover:bg-red-500/10 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" />{activityDeleting ? 'Deleting…' : `Delete selected (${selectedActivityIds.length})`}</button>
+              </div>
+              <div className="flex flex-col gap-1 sm:items-end">
+                <button type="button" disabled={activityDeleting || activityFiltersDirty} onClick={() => void deleteActivityDateRange()} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-red-500/40 px-3 py-2 text-xs font-bold text-red-300 transition hover:bg-red-500/10 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" />Delete all in applied date range</button>
+                <span className="text-[10px] text-neutral-500">{activityFiltersDirty ? 'Apply changed filters before deleting by date.' : 'Deletes all events in that period, regardless of search or category.'}</span>
+              </div>
+            </div>
+          )}
           {activityLoading && <div className="py-12 text-center text-sm text-neutral-500"><LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" />Loading site activity…</div>}
-          {!activityLoading && activityPage?.items.length === 0 && <p className="py-12 text-center text-sm text-neutral-500">No activity has been recorded in the last 90 days.</p>}
+          {!activityLoading && activityPage?.items.length === 0 && <p className="py-12 text-center text-sm text-neutral-500">No activity matches those filters.</p>}
           {!activityLoading && (activityPage?.items.length || 0) > 0 && (
-            <div className="space-y-3">
+            <div className="max-h-[65vh] space-y-3 overflow-y-auto overscroll-contain pr-1">
               {activityPage!.items.map(entry => {
                 const actorContact = entry.actorRole !== 'admin'
                   ? activityContactUrl(entry.actorPhone, entry.actorName)
@@ -1176,8 +1385,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 const targetContact = entry.targetUserId !== entry.actorId
                   ? activityContactUrl(entry.targetPhone, entry.targetName)
                   : null;
-                const timestamp = new Date(entry.occurredAt);
-                const timestampText = Number.isNaN(timestamp.getTime()) ? 'Time unavailable' : timestamp.toLocaleString();
+                const timestamp = formatAdminActivityTime(entry.occurredAt);
                 const listingUrl = entry.listingId && entry.listingHandle
                   ? buildPostShareUrl(window.location.origin, entry.listingHandle, entry.listingId)
                   : null;
@@ -1187,9 +1395,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-400">{entry.eventType.replace(/_/g, ' ')}</span>
-                          <time dateTime={entry.occurredAt} className="inline-flex items-center gap-1 text-[11px] text-neutral-500"><Clock className="h-3 w-3" />{timestampText}</time>
+                          {isSuperAdmin && <input type="checkbox" checked={selectedActivityIds.includes(entry.id)} disabled={!selectedActivityIds.includes(entry.id) && selectedActivityIds.length >= 500} onChange={event => setSelectedActivityIds(current => event.target.checked ? [...new Set([...current, entry.id])] : current.filter(id => id !== entry.id))} aria-label={`Select activity record: ${describeAdminActivity(entry)}`} className="h-4 w-4 cursor-pointer accent-amber-400 disabled:cursor-not-allowed disabled:opacity-40" />}
+                          <time dateTime={entry.occurredAt} title={timestamp.utc} className="inline-flex items-center gap-1 text-[11px] text-neutral-500"><Clock className="h-3 w-3" />{timestamp.local}</time>
                         </div>
-                        <p className="mt-2 break-words text-sm font-medium">{entry.summary}</p>
+                        <p className="mt-2 break-words text-sm font-medium">{describeAdminActivity(entry)}</p>
                         <p className="mt-1 break-words text-xs text-neutral-500">
                           <span className="font-semibold text-neutral-300">{entry.actorName || 'Visitor'}</span>
                           {entry.actorRole ? ` · ${entry.actorRole.replace(/_/g, ' ')}` : ''}
