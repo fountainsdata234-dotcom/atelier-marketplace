@@ -93,6 +93,8 @@ import {
   getProfile,
   getProfileByEmail,
   getAdminActivityLogPage,
+  deleteAdminActivityLogEntries,
+  deleteAdminActivityLogRange,
   getPromoPlans,
   getPromoPlansData,
   getSellerCollections,
@@ -139,6 +141,11 @@ import {
   getStoryCounts,
   type ProfileRecord,
 } from './supabaseData.js';
+import {
+  matchesAdminActivityQuery,
+  sanitizeActivitySearch,
+  type AdminActivityCategory,
+} from '../src/utils/adminActivityLog.js';
 
 const app = express();
 const port = Number(process.env.PORT || 8787);
@@ -875,6 +882,7 @@ async function pruneSiteActivityLog(): Promise<number> {
 }
 
 async function recordSiteActivity(options: SiteActivityOptions): Promise<void> {
+  const occurredAt = new Date().toISOString();
   const [actorProfile, targetProfile] = await Promise.all([
     options.actorProfile !== undefined
       ? Promise.resolve(options.actorProfile)
@@ -893,6 +901,7 @@ async function recordSiteActivity(options: SiteActivityOptions): Promise<void> {
     lastActivityPruneAt = Date.now();
   }
   const values = {
+    occurred_at: occurredAt,
     event_type: options.eventType.slice(0, 80),
     summary: options.summary.trim().slice(0, 300),
     actor_id: options.actorId || null,
@@ -922,43 +931,126 @@ async function recordSiteActivity(options: SiteActivityOptions): Promise<void> {
   await firestore.collection('adminActivityLog').doc(id).create({
     ...values,
     id,
-    occurred_at: new Date().toISOString(),
   });
+}
+
+interface SiteActivityCursor {
+  occurredAt: string;
+  id: string;
+}
+
+function decodeSiteActivityCursor(value: string): SiteActivityCursor | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (typeof parsed.occurredAt !== 'string'
+      || !Number.isFinite(Date.parse(parsed.occurredAt))
+      || new Date(parsed.occurredAt).toISOString() !== parsed.occurredAt
+      || typeof parsed.id !== 'string' || !parsed.id || parsed.id.length > 128
+      || (supabaseDataEnabled && !/^\d+$/.test(parsed.id))) return null;
+    return { occurredAt: parsed.occurredAt, id: parsed.id };
+  } catch {
+    return null;
+  }
+}
+
+function encodeSiteActivityCursor(cursor: SiteActivityCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString('base64url');
 }
 
 async function getSiteActivityPage(options: {
   limit: number;
   cursor?: string;
-  eventType?: string;
+  startAt: string;
+  endAt: string;
+  search: string;
+  category: AdminActivityCategory;
 }) {
   if (supabaseDataEnabled) return getAdminActivityLogPage(options);
-  const cutoff = new Date(Date.now() - ACTIVITY_RETENTION_MS).toISOString();
-  let query = firestore.collection('adminActivityLog')
-    .where('occurred_at', '>=', cutoff)
-    .orderBy('occurred_at', 'desc')
-    .orderBy(FieldPath.documentId(), 'desc');
-  if (options.cursor) {
-    let cursor: { occurredAt?: unknown; id?: unknown };
-    try {
-      cursor = JSON.parse(Buffer.from(options.cursor, 'base64url').toString('utf8')) as typeof cursor;
-    } catch {
-      throw new Error('Activity log cursor is invalid.');
+  const search = sanitizeActivitySearch(options.search);
+  const results: Array<Record<string, unknown>> = [];
+  let cursor = options.cursor ? decodeSiteActivityCursor(options.cursor) : null;
+  let scanCursor = cursor;
+  let scanned = 0;
+  let hasMore = false;
+  let exhausted = false;
+  const pageSize = 200;
+  const maximumScannedRows = 2_000;
+
+  while (!exhausted && scanned < maximumScannedRows && results.length <= options.limit) {
+    let query = firestore.collection('adminActivityLog')
+      .where('occurred_at', '>=', options.startAt)
+      .where('occurred_at', '<', options.endAt)
+      .orderBy('occurred_at', 'desc')
+      .orderBy(FieldPath.documentId(), 'desc');
+    if (cursor) query = query.startAfter(cursor.occurredAt, cursor.id);
+    const requestedPageSize = Math.min(pageSize, maximumScannedRows - scanned);
+    const snapshot = await query.limit(requestedPageSize).get();
+    if (snapshot.empty) {
+      exhausted = true;
+      break;
     }
-    if (typeof cursor.occurredAt !== 'string' || typeof cursor.id !== 'string') {
-      throw new Error('Activity log cursor is invalid.');
+
+    scanned += snapshot.size;
+    for (const document of snapshot.docs) {
+      const occurredAt = document.get('occurred_at');
+      cursor = { occurredAt: String(occurredAt), id: document.id };
+      scanCursor = cursor;
+      const entry = { ...document.data(), id: document.id };
+      if (matchesAdminActivityQuery(entry, options.category, search)) results.push(entry);
+      if (results.length > options.limit) {
+        hasMore = true;
+        break;
+      }
     }
-    query = query.startAfter(cursor.occurredAt, cursor.id);
+    if (hasMore) break;
+    if (snapshot.size < requestedPageSize) exhausted = true;
   }
-  const snapshot = await query.limit(options.limit + 1).get();
-  const rows = snapshot.docs.slice(0, options.limit);
-  const last = rows[rows.length - 1];
+
+  const visibleItems = results.slice(0, options.limit);
+  const lastVisible = visibleItems[visibleItems.length - 1];
+  if (!hasMore && !exhausted && scanned >= maximumScannedRows && scanCursor) hasMore = true;
   return {
-    items: rows.map(document => ({ ...document.data(), id: document.id })),
-    nextCursor: snapshot.size > options.limit && last
-      ? Buffer.from(JSON.stringify({ occurredAt: last.get('occurred_at'), id: last.id })).toString('base64url')
+    items: visibleItems,
+    nextCursor: hasMore
+      ? encodeSiteActivityCursor(lastVisible
+        ? { occurredAt: String(lastVisible.occurred_at || lastVisible.occurredAt), id: String(lastVisible.id) }
+        : scanCursor!)
       : null,
-    hasMore: snapshot.size > options.limit,
+    hasMore,
   };
+}
+
+async function deleteSiteActivityEntries(ids: string[]): Promise<number> {
+  if (supabaseDataEnabled) return deleteAdminActivityLogEntries(ids);
+  let deletedCount = 0;
+  for (let index = 0; index < ids.length; index += 400) {
+    const references = ids.slice(index, index + 400).map(id => firestore.collection('adminActivityLog').doc(id));
+    const snapshots = await firestore.getAll(...references);
+    const existing = snapshots.filter(snapshot => snapshot.exists);
+    if (!existing.length) continue;
+    const batch = firestore.batch();
+    existing.forEach(snapshot => batch.delete(snapshot.ref));
+    await batch.commit();
+    deletedCount += existing.length;
+  }
+  return deletedCount;
+}
+
+async function deleteSiteActivityRange(startAt: string, endAt: string): Promise<number> {
+  if (supabaseDataEnabled) return deleteAdminActivityLogRange(startAt, endAt);
+  let deletedCount = 0;
+  while (true) {
+    const expired = await firestore.collection('adminActivityLog')
+      .where('occurred_at', '>=', startAt)
+      .where('occurred_at', '<', endAt)
+      .limit(400)
+      .get();
+    if (expired.empty) return deletedCount;
+    const batch = firestore.batch();
+    expired.docs.forEach(document => batch.delete(document.ref));
+    await batch.commit();
+    deletedCount += expired.size;
+  }
 }
 
 async function renameFirestoreListingTitles(
@@ -6217,17 +6309,86 @@ app.get('/api/admin/activity-log', requireAuth, requireAdmin, async (req, res) =
   const parsedLimit = Number(req.query.limit);
   const limit = Number.isInteger(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
   const cursor = typeof req.query.cursor === 'string' ? req.query.cursor.trim() : undefined;
-  const eventType = typeof req.query.eventType === 'string' ? req.query.eventType.trim() : undefined;
-  if ((cursor && (cursor.length > 2000 || (supabaseDataEnabled && !/^\d+$/.test(cursor))))
-    || (eventType && !/^[a-z][a-z0-9_]{0,79}$/.test(eventType))) {
+  const rawStartAt = typeof req.query.startAt === 'string' ? req.query.startAt : undefined;
+  const rawEndAt = typeof req.query.endAt === 'string' ? req.query.endAt : undefined;
+  const startAt = rawStartAt ? new Date(rawStartAt) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const endAt = rawEndAt ? new Date(rawEndAt) : new Date();
+  const category = typeof req.query.category === 'string' ? req.query.category : 'all';
+  const validCategories: AdminActivityCategory[] = ['all', 'views', 'posts', 'contacts', 'collections', 'reviews', 'accounts', 'payments'];
+  const search = sanitizeActivitySearch(typeof req.query.search === 'string' ? req.query.search : '');
+  if ((cursor && (cursor.length > 2000 || !decodeSiteActivityCursor(cursor)))
+    || (rawStartAt && !Number.isFinite(startAt.getTime()))
+    || (rawEndAt && !Number.isFinite(endAt.getTime()))
+    || startAt >= endAt
+    || !validCategories.includes(category as AdminActivityCategory)) {
     res.status(400).json({ error: 'The activity-log filter or cursor is invalid.' });
     return;
   }
   try {
-    res.json(snakeToCamel(await getSiteActivityPage({ limit, cursor, eventType })));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(snakeToCamel(await getSiteActivityPage({
+      limit,
+      cursor,
+      startAt: startAt.toISOString(),
+      endAt: endAt.toISOString(),
+      search,
+      category: category as AdminActivityCategory,
+    })));
   } catch (error) {
     console.error('Unable to load the administrator activity log.', error);
     res.status(503).json({ error: 'The activity log is temporarily unavailable.' });
+  }
+});
+
+app.delete('/api/admin/activity-log', requireAuth, requireActiveAccount, requireAdmin, requireSuperAdmin, async (req, res) => {
+  const suppliedIds = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? (req.body as Record<string, unknown>).ids
+    : undefined;
+  if (Array.isArray(suppliedIds)) {
+    const ids = [...new Set(suppliedIds.filter((id): id is string => typeof id === 'string'))];
+    const validIds = ids.length === suppliedIds.length
+      && ids.length > 0
+      && ids.length <= 500
+      && ids.every(id => supabaseDataEnabled ? /^\d+$/.test(id) : /^[A-Za-z0-9_-]{1,128}$/.test(id));
+    if (!validIds) {
+      res.status(400).json({ error: 'Select between 1 and 500 valid activity records to delete.' });
+      return;
+    }
+
+    try {
+      const deletedCount = await deleteSiteActivityEntries(ids);
+      res.json({ deletedCount });
+    } catch (error) {
+      console.error('Selected administrator activity records could not be deleted.', error);
+      res.status(503).json({ error: 'The selected activity records could not be deleted.' });
+    }
+    return;
+  }
+
+  const rawStartAt = typeof req.body?.startAt === 'string' ? req.body.startAt : '';
+  const rawEndAt = typeof req.body?.endAt === 'string' ? req.body.endAt : '';
+  const startAt = new Date(rawStartAt);
+  const endAt = new Date(rawEndAt);
+  const now = Date.now();
+  const oldestRetainedAt = now - ACTIVITY_RETENTION_MS;
+  const effectiveStartAt = new Date(Math.max(startAt.getTime(), oldestRetainedAt));
+  const validRange = Number.isFinite(startAt.getTime())
+    && Number.isFinite(endAt.getTime())
+    && startAt < endAt
+    && endAt.getTime() > oldestRetainedAt
+    && endAt.getTime() <= now + 24 * 60 * 60 * 1000
+    && endAt.getTime() - startAt.getTime() <= ACTIVITY_RETENTION_MS + 24 * 60 * 60 * 1000;
+  if (!validRange) {
+    res.status(400).json({ error: 'Choose a valid date range within the 90-day activity retention window.' });
+    return;
+  }
+
+  try {
+    const deletedCount = await deleteSiteActivityRange(effectiveStartAt.toISOString(), endAt.toISOString());
+    res.json({ deletedCount });
+  } catch (error) {
+    console.error('Administrator activity records in the selected date range could not be deleted.', error);
+    res.status(503).json({ error: 'Activity records in that date range could not be deleted.' });
   }
 });
 

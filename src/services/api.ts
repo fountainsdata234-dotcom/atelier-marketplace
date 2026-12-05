@@ -1,4 +1,4 @@
-import { AdminActivityLogPage, AdminPromoPlan, AppNotification, BroadcastMessage, ClothPost, DirectMessage, FabricRequest, PublicSellerCollection, SellerCollection, User, UserLocation, DiscoveryEvent, DiscoveryEventType, ListingImageAsset, ListingReport, LocationCity, LocationCountry, LocationCurrency, LocationRegion, MarketplaceAbuseFlag, MarketplaceFeedPage, MarketplaceFeedQuery, MarketplaceTrendingPage, MarketplaceTrendingQuery, MarketplaceTrendEventType, MarketplaceReviewType, MarketplaceReviewModerationStatus, MarketplaceReviewsPage, MarketplaceReview, MarketplaceReviewQueueItem, RecommendationPreferences, NearbySellerMatch, ReverseGeocodedBusinessLocation, BusinessLocationSearchResult, TailorStory, MarketplaceStyleReference, MarketplaceStyleReferencePage } from '../types';
+import { AdminActivityLogFilters, AdminActivityLogPage, AdminPromoPlan, AppNotification, BroadcastMessage, ClothPost, DirectMessage, FabricRequest, PublicSellerCollection, SellerCollection, User, UserLocation, DiscoveryEvent, DiscoveryEventType, ListingImageAsset, ListingReport, LocationCity, LocationCountry, LocationCurrency, LocationRegion, MarketplaceAbuseFlag, MarketplaceFeedPage, MarketplaceFeedQuery, MarketplaceTrendingPage, MarketplaceTrendingQuery, MarketplaceTrendEventType, MarketplaceReviewType, MarketplaceReviewModerationStatus, MarketplaceReviewsPage, MarketplaceReview, MarketplaceReviewQueueItem, RecommendationPreferences, NearbySellerMatch, ReverseGeocodedBusinessLocation, BusinessLocationSearchResult, TailorStory, MarketplaceStyleReference, MarketplaceStyleReferencePage } from '../types';
 
 import { getAuthToken, isSupabaseAuthReady } from './auth';
 import { uploadFormDataWithProgress } from './mediaUpload';
@@ -283,11 +283,22 @@ export const api = {
     return performRequest<User[]>('/api/users', { cache: 'no-store' }, null, false);
   },
   getAdminUsers: () => request<User[]>('/api/admin/users'),
-  getAdminActivityLog: (limit = 50, cursor?: string) => {
+  getAdminActivityLog: (limit = 50, cursor?: string, filters?: AdminActivityLogFilters) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (cursor) params.set('cursor', cursor);
+    if (filters) {
+      params.set('startAt', filters.startAt);
+      params.set('endAt', filters.endAt);
+      params.set('search', filters.search);
+      params.set('category', filters.category);
+    }
     return request<AdminActivityLogPage>(`/api/admin/activity-log?${params.toString()}`, { cache: 'no-store' });
   },
+  deleteAdminActivityLog: (payload: { ids: string[] } | { startAt: string; endAt: string }) =>
+    request<{ deletedCount: number }>('/api/admin/activity-log', {
+      method: 'DELETE',
+      body: JSON.stringify(payload),
+    }),
   refreshAdminUsers: () => request<User[]>('/api/admin/users', { cache: 'no-store' }),
   getProviderTelemetry: () => request<{
     ok: boolean;

@@ -376,6 +376,13 @@ export interface AdminActivityLogPage {
   hasMore: boolean;
 }
 
+export interface AdminActivityLogFilters {
+  startAt: string;
+  endAt: string;
+  search: string;
+  category: import('./utils/adminActivityLog.js').AdminActivityCategory;
+}
+
 export interface ListingReport {
   id: string;
   listingId: string;
