@@ -18,6 +18,13 @@ import type { UserLocation, UserRole } from '../src/types.js';
 import { parseMarketplaceSearch } from '../src/utils/marketplaceSearch.js';
 import { getHandleSlug, matchesReservedPublicIdentity, replaceSellerNameInTitle } from '../src/utils/profile.js';
 import {
+  buildPublicLuminaContext,
+  buildPublicLuminaPromptContent,
+  PUBLIC_LUMINA_SYSTEM_INSTRUCTION,
+  type LuminaConversationMessage,
+  type PublicLuminaContext,
+} from '../src/utils/publicLuminaContext.js';
+import {
   buildCollectionImageSitemap,
   getCollectionIndexingReadiness,
   getPublicCollectionImageUrls,
@@ -166,11 +173,6 @@ const allowedOrigins = new Set([
   'http://127.0.0.1:3001',
   'http://192.168.186.15:3001',
 ]);
-
-type LuminaConversationMessage = {
-  role: 'user' | 'assistant';
-  text: string;
-};
 
 const bossIdentity = {
   name: process.env.BOSS_NAME?.trim() || 'Fountainsdata',
@@ -342,67 +344,25 @@ const estimateTokenCount = (value: string) => Math.max(1, Math.ceil((value || ''
 
 const generateLuminaMessage = async (
   prompt: string,
-  profiles: ProfileRecord[],
-  posts: Array<Record<string, unknown>>,
+  publicContext: PublicLuminaContext,
   conversation: LuminaConversationMessage[] = [],
 ) => {
   if (!gemini) {
     throw new Error('Lumina is not connected to Gemini on the server.');
   }
 
-  const liveContext = {
-    users: profiles.map(profile => ({
-      id: profile.id,
-      name: profile.name,
-      handle: profile.handle,
-      email: profile.email,
-      role: profile.role,
-      shopName: profile.shopName,
-      bio: profile.bio,
-      location: profile.location,
-      isBlocked: profile.isBlocked,
-      isPromoted: profile.isPromoted,
-      createdAt: profile.createdAt,
-    })),
-    listings: posts.map(post => ({
-      id: post.id,
-      title: post.title,
-      description: post.description,
-      authorId: post.authorId,
-      authorName: post.authorName,
-      authorHandle: post.authorHandle,
-      listingType: post.listingType,
-      status: post.status,
-      moderationStatus: post.moderation_status || post.moderationStatus,
-      location: post.location,
-      createdAt: post.createdAt || post.created_at,
-    })),
-  };
-  const history = conversation.slice(-20).map(message => `${message.role}: ${message.text}`).join('\n');
   const response = await gemini.models.generateContent({
     model: process.env.GEMINI_MODEL || 'gemini-3.5-flash',
-    contents: [
-      `User request: ${prompt}`,
-      history ? `Recent conversation:\n${history}` : '',
-      `Live Fabsattire data (the source of truth; do not invent or omit relevant records):\n${JSON.stringify(liveContext)}`,
-      `The marketplace owner/boss identity is: name=${bossIdentity.name}; email=${bossIdentity.email}; phone=${bossIdentity.phone}. Use this for context when the user asks who the boss is or wants their contact details.`,
-    ].filter(Boolean).join('\n\n'),
+    contents: buildPublicLuminaPromptContent(prompt, publicContext, conversation),
     config: {
-      systemInstruction: [
-        'You are Lumina, an intelligent full assistant inside Fabsattire, a fashion and fabric marketplace.',
-        'You are a general assistant for the whole marketplace, not only the admin area. You can help the public-facing team, admin operator, and store staff answer questions, navigate to profiles by name or handle, find data, summarize seller activity, and guide decision-making.',
-        'Do not reveal or send users to the admin-only page unless the user specifically needs to reach a protected admin screen; otherwise stay in the general marketplace assistant flow.',
-        'Generate a fresh answer for every request using the live data supplied in this request and the recent conversation.',
-        'You can explain, compare, search, summarize, recommend, and guide the user. Never claim an action was completed unless the application explicitly performs it.',
-        'For marketplace facts, use only the supplied live data. If the data does not contain an answer, say that clearly instead of guessing.',
-        'Understand spelling mistakes, informal language, and follow-up questions. Be concise but useful, and do not use canned greetings or fixed scripts.',
-        `The company boss is ${bossIdentity.name} (${bossIdentity.email}, ${bossIdentity.phone}). If the user asks about the boss, answer from this information and tell them that contact details are for the owner/admin contact only.`,
-      ].join('\n'),
+      systemInstruction: PUBLIC_LUMINA_SYSTEM_INSTRUCTION,
       temperature: 0.7,
       maxOutputTokens: 700,
     },
   });
-  const promptTokens = estimateTokenCount(prompt) + estimateTokenCount(JSON.stringify(liveContext)) + estimateTokenCount(history);
+  const promptTokens = estimateTokenCount(prompt)
+    + estimateTokenCount(JSON.stringify(publicContext))
+    + estimateTokenCount(conversation.map(message => message.text).join('\n'));
   geminiUsageTracker.usedTokens += promptTokens;
   const message = response.text?.trim();
   if (!message) throw new Error('Gemini returned an empty Lumina response.');
@@ -4898,14 +4858,15 @@ app.post('/api/assistant/command', async (req: Request, res: Response) => {
   }
   try {
     const normalized = normalizeAdminAiPrompt(prompt);
-    const [profiles, posts] = await Promise.all([getUsers(true), getPosts(1000)]);
-    const sellers = profiles.filter(profile => profile.role === 'tailor' || profile.role === 'fabric_seller');
+    const [profiles, posts] = await Promise.all([getUsers(), getPosts(1000)]);
+    const publicContext = buildPublicLuminaContext(profiles, posts, isPublicProfileVisible);
+    const sellers = publicContext.users;
     if (!gemini) {
       console.error('Lumina request rejected because GEMINI_API_KEY is not configured.');
       res.status(503).json({ error: 'Lumina is not connected to Gemini on the server yet. Add GEMINI_API_KEY and redeploy the API.' });
       return;
     }
-    const generatedMessage = await generateLuminaMessage(prompt, profiles, posts, conversation);
+    const generatedMessage = await generateLuminaMessage(prompt, publicContext, conversation);
     const ignoredTerms = new Set([
       'how', 'many', 'much', 'does', 'do', 'has', 'have', 'on', 'their', 'the', 'post', 'posts',
       'listing', 'listings', 'location', 'where', 'is', 'are', 'me', 'please', 'merchant', 'merchants',
@@ -4920,7 +4881,7 @@ app.post('/api/assistant/command', async (req: Request, res: Response) => {
         const location = profile.location && typeof profile.location === 'object'
           ? profile.location as Record<string, unknown>
           : {};
-        const values = [profile.name, profile.handle, profile.shopName, profile.email, location.city, location.state, location.country]
+        const values = [profile.name, profile.handle, profile.shopName, location.city, location.state, location.country]
           .map(value => normalizeAdminAiPrompt(String(value || '')))
           .filter(Boolean);
         const closeEnough = terms.length > 0 && terms.every(term => values.some(value => (
@@ -4936,19 +4897,6 @@ app.post('/api/assistant/command', async (req: Request, res: Response) => {
 
     if (matches.length === 1) {
       const seller = matches[0];
-      const sellerPosts = posts.filter(post => String(post.authorId) === String(seller.id) && !post.deleted_at && !post.deletedAt);
-      const publishedPosts = sellerPosts.filter(post => post.status === 'published' && post.moderation_status === 'approved');
-      const location = seller.location && typeof seller.location === 'object'
-        ? seller.location as Record<string, unknown>
-        : {};
-      const locationText = [location.city, location.state, location.country].map(value => String(value || '')).filter(Boolean).join(', ') || 'location not listed';
-      const asksLocation = /\b(location|where|city|based|from)\b/.test(normalized);
-      const asksPosts = /\b(post|posts|listing|listings|publish|published)\b/.test(normalized);
-      const message = asksLocation && asksPosts
-        ? `${seller.name || seller.handle} is based in ${locationText} and has ${sellerPosts.length} total posts (${publishedPosts.length} published listings).`
-        : asksLocation
-          ? `${seller.name || seller.handle} is based in ${locationText}.`
-          : `${seller.name || seller.handle} has ${sellerPosts.length} total posts, including ${publishedPosts.length} published listings.`;
       res.json({ kind: 'message', message: generatedMessage, targetId: String(seller.id), suggestions: ['Show this profile', 'Show all merchants', 'Find a tailor'] });
       return;
     }
@@ -5216,8 +5164,9 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Authenticate
       }
 
       const normalized = normalizeAdminAiPrompt(prompt);
-      const [profiles, posts] = await Promise.all([getUsers(true), getPosts(1000)]);
-      const sellers = profiles.filter(profile => profile.role === 'tailor' || profile.role === 'fabric_seller');
+      const [profiles, posts] = await Promise.all([getUsers(), getPosts(1000)]);
+      const publicContext = buildPublicLuminaContext(profiles, posts, isPublicProfileVisible);
+      const sellers = publicContext.users;
       const sellerTerms = new Set([
         'how', 'many', 'much', 'does', 'do', 'has', 'have', 'on', 'their', 'the', 'post', 'posts',
         'listing', 'listings', 'location', 'where', 'is', 'are', 'me', 'please', 'merchant', 'merchants',
@@ -5232,7 +5181,7 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Authenticate
           const location = profile.location && typeof profile.location === 'object'
             ? profile.location as Record<string, unknown>
             : {};
-          const values = [profile.name, profile.handle, profile.shopName, profile.email, location.city, location.state, location.country]
+          const values = [profile.name, profile.handle, profile.shopName, location.city, location.state, location.country]
             .map(value => normalizeAdminAiPrompt(String(value || '')))
             .filter(Boolean);
           const score = terms.reduce((total, term) => total + Math.min(...values.map(value => (
@@ -5260,8 +5209,7 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Authenticate
 
       if (sellerMatches.length === 1) {
         const seller = sellerMatches[0];
-        const sellerPosts = posts.filter(post => String(post.authorId) === String(seller.id) && !post.deleted_at && !post.deletedAt);
-        const publishedPosts = sellerPosts.filter(post => post.status === 'published' && post.moderation_status === 'approved');
+        const sellerPosts = publicContext.listings.filter(post => post.authorId === seller.id);
         const location = seller.location && typeof seller.location === 'object'
           ? seller.location as Record<string, unknown>
           : {};
@@ -5269,12 +5217,12 @@ app.get('/api/admin/users', requireAuth, requireAdmin, async (_req: Authenticate
         const asksPosts = /\b(post|posts|listing|listings|publish|published)\b/.test(normalized);
         const locationText = [location.city, location.state, location.country].map(value => String(value || '')).filter(Boolean).join(', ') || 'location not listed';
         const answer = asksLocation && asksPosts
-          ? `${seller.name || seller.handle} is based in ${locationText} and has ${sellerPosts.length} total posts (${publishedPosts.length} published listings).`
+          ? `${seller.name || seller.handle} is based in ${locationText} and has ${sellerPosts.length} public listings.`
           : asksLocation
-            ? `${seller.name || seller.handle} is based in ${locationText}.`
+            ? `${seller.name || seller.handle} is based in ${locationText} and has ${sellerPosts.length} public listings.`
             : asksPosts
-              ? `${seller.name || seller.handle} has ${sellerPosts.length} total posts, including ${publishedPosts.length} published listings.`
-              : `${seller.name || seller.handle} is based in ${locationText} and has ${sellerPosts.length} total posts.`;
+              ? `${seller.name || seller.handle} has ${sellerPosts.length} public listings.`
+              : `${seller.name || seller.handle} is based in ${locationText} and has ${sellerPosts.length} public listings.`;
         res.json({
           kind: 'message',
           message: `${answer} I checked the live marketplace records just now.`,
