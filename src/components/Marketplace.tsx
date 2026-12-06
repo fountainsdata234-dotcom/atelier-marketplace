@@ -220,6 +220,9 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   const [feedLoadingMore, setFeedLoadingMore] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [feedRetry, setFeedRetry] = useState(0);
+  const feedLoadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const feedLoadingMoreRef = useRef(false);
+  const loadMoreListingsRef = useRef<(() => Promise<void>) | null>(null);
   const [similarListings, setSimilarListings] = useState<ClothPost[]>([]);
   const [similarSearches, setSimilarSearches] = useState<string[]>([]);
   const [similarListingsLoading, setSimilarListingsLoading] = useState(false);
@@ -578,6 +581,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   useEffect(() => {
     const generation = ++feedGeneration.current;
     let cancelled = false;
+    feedLoadingMoreRef.current = false;
     setFeedLoading(true);
     setFeedLoadingMore(false);
     setFeedError(null);
@@ -635,8 +639,9 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
   }, [activeFeedView, sortOrder, searchQuery, selectedCategory, selectedTag, minimumPriceFilter, maximumPriceFilter, currencyFilter, materialFilter, colourFilter, sizeFilter, fulfilmentFilter, availabilityFilter, filterCountry, filterState, filterCity, feedRetry, currentUser?.id]);
 
   const loadMoreListings = async () => {
-    if (!feedHasMore || !feedCursor || feedLoadingMore) return;
+    if (!feedHasMore || !feedCursor || feedLoadingMore || feedLoadingMoreRef.current) return;
     const generation = feedGeneration.current;
+    feedLoadingMoreRef.current = true;
     setFeedLoadingMore(true);
     setFeedError(null);
     try {
@@ -675,9 +680,26 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
     } catch (error) {
       if (generation === feedGeneration.current) setFeedError(safeCustomerErrorMessage(error, "We couldn't load more listings. Please try again."));
     } finally {
-      if (generation === feedGeneration.current) setFeedLoadingMore(false);
+      if (generation === feedGeneration.current) {
+        feedLoadingMoreRef.current = false;
+        setFeedLoadingMore(false);
+      }
     }
   };
+  loadMoreListingsRef.current = loadMoreListings;
+
+  useEffect(() => {
+    const sentinel = feedLoadMoreSentinelRef.current;
+    if (!sentinel || !feedHasMore || feedLoading || feedLoadingMore || feedError || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting) && !feedLoadingMoreRef.current) {
+        void loadMoreListingsRef.current?.();
+      }
+    }, { rootMargin: '600px 0px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [feedHasMore, feedLoading, feedLoadingMore, feedError]);
 
   const loadLocationFilters = () => {
     setShowLocationFilters(true);
@@ -2444,18 +2466,8 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
         </div>
       )}
 
-      {feedHasMore && (
-        <div className="flex justify-center pb-3">
-          <button
-            type="button"
-            onClick={() => void loadMoreListings()}
-            disabled={feedLoadingMore}
-            className="min-h-11 rounded-xl border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            {feedLoadingMore ? 'Loading more listings…' : 'Load more listings'}
-          </button>
-        </div>
-      )}
+      {feedHasMore && <div ref={feedLoadMoreSentinelRef} aria-hidden="true" className="h-px" />}
+      {feedLoadingMore && <p role="status" className="pb-3 text-center text-xs text-neutral-500">Loading more listings…</p>}
       </section>
 
       {showAllCollections && (
