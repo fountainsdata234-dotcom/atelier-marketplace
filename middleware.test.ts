@@ -131,6 +131,60 @@ describe('merchant profile share links', () => {
     });
   });
 
+  describe('share metadata service failures', () => {
+    it.each([
+      {
+        type: 'merchant profile',
+        url: 'https://www.fabsattire.com/@mira-world',
+        endpoint: '/api/public/share/profiles/mira-world',
+      },
+      {
+        type: 'merchant post',
+        url: 'https://www.fabsattire.com/@mira-world/post/57155ac9-599d-46a3-a6af-c78a90c369a4',
+        endpoint: '/api/public/share/posts/57155ac9-599d-46a3-a6af-c78a90c369a4',
+      },
+      {
+        type: 'inspiration post',
+        url: `https://www.fabsattire.com/inspiration/${referenceId}?share=v2`,
+        endpoint: `/api/public/share/style-references/${referenceId}`,
+      },
+    ])('does not return generic homepage metadata when $type data is unavailable', async ({ url, endpoint }) => {
+      const html = [
+        '<title>Fabsattire</title>',
+        '<meta name="description" content="Default description">',
+        '<meta name="robots" content="index,follow">',
+        '<meta name="googlebot" content="index,follow">',
+        '<meta property="og:type" content="website">',
+        '<meta property="og:title" content="Default title">',
+        '<meta property="og:description" content="Default description">',
+        '<meta property="og:url" content="https://www.fabsattire.com/">',
+        '<meta property="og:image" content="https://example.com/default.jpg">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        '<meta name="twitter:title" content="Default title">',
+        '<meta name="twitter:description" content="Default description">',
+        '<meta name="twitter:image" content="https://example.com/default.jpg">',
+      ].join('');
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes(endpoint)) return new Response('Unavailable', { status: 503 });
+        return new Response(html, { headers: { 'Content-Type': 'text/html' } });
+      }));
+
+      const response = await middleware(new Request(url, {
+        headers: { Accept: '*/*', 'User-Agent': 'facebookexternalhit/1.1' },
+      }));
+      const responseHtml = await response.text();
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(response.headers.get('Retry-After')).toBe('60');
+      expect(responseHtml).toContain('<meta name="robots" content="noindex,follow">');
+      expect(responseHtml).toContain('<title>Share preview temporarily unavailable | Fabsattire</title>');
+      expect(responseHtml).not.toContain('Default title');
+      expect(responseHtml).not.toContain('og:image');
+      expect(responseHtml).not.toContain('twitter:image');
+    });
+  });
+
   describe('merchant collection indexing', () => {
     it('resolves a collection URL to its public metadata endpoint', () => {
       expect(getShareMetadataRequest(new URL('https://www.fabsattire.com/@indigo-house/collection/collection-1'))).toEqual({

@@ -62,6 +62,29 @@ function removeMetaTag(html: string, key: string): string {
   return html.replace(pattern, '');
 }
 
+function removeShareMetadata(html: string): string {
+  const keys = [
+    'description',
+    'og:type',
+    'og:site_name',
+    'og:title',
+    'og:description',
+    'og:url',
+    'og:image',
+    'og:image:secure_url',
+    'og:image:type',
+    'og:image:width',
+    'og:image:height',
+    'og:image:alt',
+    'twitter:card',
+    'twitter:title',
+    'twitter:description',
+    'twitter:image',
+    'twitter:image:alt',
+  ];
+  return keys.reduce(removeMetaTag, html);
+}
+
 function replaceStructuredData(html: string, data: Record<string, unknown>): string {
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   const script = `<script id="fabsattire-page-structured-data" type="application/ld+json">${json}</script>`;
@@ -190,7 +213,7 @@ async function getShareMetadata(
     const metadataUrl = new URL(shareRequest.apiPath, SHARE_METADATA_API_ORIGIN);
     const response = await fetch(metadataUrl, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {
       if (response.status >= 500) console.error('Share metadata service returned an error.', response.status);
@@ -209,12 +232,18 @@ async function getShareMetadata(
       return { metadata: null, notFound: false };
     }
 
+    const imageUrl = new URL(record.imageUrl);
+    if (imageUrl.protocol !== 'https:') {
+      console.error('Share metadata service returned a non-HTTPS image URL.');
+      return { metadata: null, notFound: false };
+    }
+
     return {
       notFound: false,
       metadata: {
         title: record.title,
         description: record.description,
-        imageUrl: record.imageUrl,
+        imageUrl: imageUrl.href,
         imageAlt: record.imageAlt,
         ...(typeof record.indexable === 'boolean' ? { indexable: record.indexable } : {}),
         ...(record.structuredData && typeof record.structuredData === 'object'
@@ -320,8 +349,19 @@ export default async function middleware(request: Request) {
   const html = await originResponse.text();
   const shareMetadataRequest = getShareMetadataRequest(requestUrl);
   const { metadata: shareMetadata, notFound } = await getShareMetadata(shareMetadataRequest);
-  if (isCollectionShareRoute && !shareMetadata) {
-    const noIndexHtml = replaceMetaContent(replaceMetaContent(html, 'robots', 'noindex,follow'), 'googlebot', 'noindex,follow');
+  if (shareMetadataRequest && !shareMetadata) {
+    const title = notFound ? 'Page not found | Fabsattire' : 'Share preview temporarily unavailable | Fabsattire';
+    const noIndexHtml = replaceMetaContent(
+      replaceMetaContent(
+        removeShareMetadata(html).replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, `<title>${title}</title>`),
+        'robots',
+        'noindex,follow',
+      ),
+      'googlebot',
+      'noindex,follow',
+    );
+    headers.set('Cache-Control', 'no-store');
+    if (!notFound) headers.set('Retry-After', '60');
     return new Response(injectNonce(noIndexHtml, nonce), {
       status: notFound ? 404 : 503,
       statusText: notFound ? 'Not Found' : 'Service Unavailable',
