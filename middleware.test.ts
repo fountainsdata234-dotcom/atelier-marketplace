@@ -295,6 +295,8 @@ describe('merchant profile share links', () => {
       '<meta property="og:image:secure_url" content="https://example.com/default.jpg">',
       '<meta property="og:image:alt" content="Default image">',
       '<meta property="og:image:type" content="image/jpeg">',
+      '<meta property="og:image:width" content="1200">',
+      '<meta property="og:image:height" content="630">',
       '<meta name="twitter:title" content="Default title">',
       '<meta name="twitter:description" content="Default description">',
       '<meta name="twitter:image" content="https://example.com/default.jpg">',
@@ -308,6 +310,9 @@ describe('merchant profile share links', () => {
           description: 'Meet JXT Casual Wear on Fabsattire.',
           imageUrl,
           imageAlt: 'JXT Casual Wear profile picture',
+          imageType: 'image/jpeg',
+          imageWidth: 1200,
+          imageHeight: 630,
         }), { headers: { 'Content-Type': 'application/json' } });
       }
       return new Response(html, { headers: { 'Content-Type': 'text/html' } });
@@ -320,6 +325,9 @@ describe('merchant profile share links', () => {
 
     expect(response.status).toBe(200);
     expect(responseHtml).toContain(`<meta property="og:image" content="${imageUrl}">`);
+    expect(responseHtml).toContain('<meta property="og:image:type" content="image/jpeg">');
+    expect(responseHtml).toContain('<meta property="og:image:width" content="1200">');
+    expect(responseHtml).toContain('<meta property="og:image:height" content="630">');
     expect(responseHtml).toContain(`<meta name="twitter:image" content="${imageUrl}">`);
     expect(responseHtml).not.toContain('default.jpg');
     expect(responseHtml).toContain('JXT Casual Wear profile picture');
