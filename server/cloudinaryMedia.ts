@@ -17,6 +17,36 @@ if (cloudinaryConfigured) {
 
 export { cloudinary, cloudinaryConfigured };
 
+export interface SocialPreviewImage {
+  url: string;
+  imageType?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}
+
+export function getSocialPreviewImage(value: string): SocialPreviewImage {
+  const imageUrl = new URL(value);
+  if (imageUrl.protocol !== 'https:') throw new Error('Social preview images must use HTTPS.');
+
+  if (imageUrl.hostname === 'res.cloudinary.com' && !imageUrl.search && !imageUrl.hash) {
+    const uploadPath = '/image/upload/';
+    if (imageUrl.pathname.includes(uploadPath)) {
+      imageUrl.pathname = imageUrl.pathname.replace(
+        uploadPath,
+        `${uploadPath}c_fill,g_face,w_1200,h_630,q_auto,f_jpg/`,
+      );
+      return {
+        url: imageUrl.href,
+        imageType: 'image/jpeg',
+        imageWidth: 1200,
+        imageHeight: 630,
+      };
+    }
+  }
+
+  return { url: imageUrl.href };
+}
+
 export function parseCloudinaryImagePublicId(value: string, expectedCloudName: string): string | null {
   try {
     const rawPath = value.match(/^https:\/\/[^/?#]+([^?#]*)/i)?.[1] || '';

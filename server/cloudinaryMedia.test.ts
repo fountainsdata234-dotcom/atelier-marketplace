@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCloudinaryImageOwnedBy, parseCloudinaryImagePublicId } from './cloudinaryMedia.js';
+import { getSocialPreviewImage, isCloudinaryImageOwnedBy, parseCloudinaryImagePublicId } from './cloudinaryMedia.js';
 
 describe('Cloudinary image URL parsing', () => {
   it('extracts a versioned public ID and removes the delivery extension', () => {
@@ -35,5 +35,24 @@ describe('Cloudinary image URL parsing', () => {
     const url = 'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/posts/user-123/image.jpg';
     expect(isCloudinaryImageOwnedBy(url, 'user-123', 'atelier-test')).toBe(true);
     expect(isCloudinaryImageOwnedBy(url, 'user-1234', 'atelier-test')).toBe(false);
+  });
+});
+
+describe('merchant social preview images', () => {
+  it('creates a landscape face-focused image with explicit Open Graph dimensions', () => {
+    expect(getSocialPreviewImage(
+      'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/profiles/user-123/avatar.jpg',
+    )).toEqual({
+      url: 'https://res.cloudinary.com/atelier-test/image/upload/c_fill,g_face,w_1200,h_630,q_auto,f_jpg/v1740000000/profiles/user-123/avatar.jpg',
+      imageType: 'image/jpeg',
+      imageWidth: 1200,
+      imageHeight: 630,
+    });
+  });
+
+  it('leaves non-Cloudinary HTTPS profile images unchanged', () => {
+    expect(getSocialPreviewImage('https://images.example.com/merchant-avatar.jpg')).toEqual({
+      url: 'https://images.example.com/merchant-avatar.jpg',
+    });
   });
 });

@@ -11,7 +11,7 @@ import type { Transaction } from 'firebase-admin/firestore';
 import multer from 'multer';
 import sharp from 'sharp';
 import { GoogleGenAI } from '@google/genai';
-import { cloudinary, cloudinaryConfigured, deleteCloudinaryUserMedia, isOwnedCloudinaryImageUrl } from './cloudinaryMedia.js';
+import { cloudinary, cloudinaryConfigured, deleteCloudinaryUserMedia, getSocialPreviewImage, isOwnedCloudinaryImageUrl } from './cloudinaryMedia.js';
 import { listLocationCountries, listLocationCurrencies, listLocationRegions, resolveMapLocation, searchLocationCities } from './locationData.js';
 import { adminAuth, firebaseAdminEnabled, firestore } from './firebaseAdmin.js';
 import type { UserLocation, UserRole } from '../src/types.js';
@@ -3819,11 +3819,12 @@ app.get('/api/public/share/profiles/:handle', async (req, res) => {
 
     const name = listingText(profile.shop_name || profile.shopName || profile.name, 120) || 'Independent merchant';
     const description = listingText(profile.bio, 300) || `Meet ${name} on Fabsattire.`;
+    const previewImage = getSocialPreviewImage(imageUrl.href);
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
     res.json({
       title: `${name} | Fabsattire`,
       description,
-      imageUrl: imageUrl.href,
+      ...previewImage,
       imageAlt: `${name} profile picture`,
     });
   } catch (error) {
