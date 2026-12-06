@@ -39,20 +39,27 @@ describe('Cloudinary image URL parsing', () => {
 });
 
 describe('merchant social preview images', () => {
-  it('creates a landscape face-focused image with explicit Open Graph dimensions', () => {
+  it('creates a landscape automatically cropped image with explicit Open Graph dimensions', () => {
     expect(getSocialPreviewImage(
       'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/profiles/user-123/avatar.jpg',
     )).toEqual({
-      url: 'https://res.cloudinary.com/atelier-test/image/upload/c_fill,g_face,w_1200,h_630,q_auto,f_jpg/v1740000000/profiles/user-123/avatar.jpg',
+      imageUrl: 'https://res.cloudinary.com/atelier-test/image/upload/c_fill,g_auto,w_1200,h_630,q_auto,f_jpg/v1740000000/profiles/user-123/avatar.jpg',
       imageType: 'image/jpeg',
       imageWidth: 1200,
       imageHeight: 630,
     });
   });
 
+  it('uses face-aware cropping for merchant avatars', () => {
+    expect(getSocialPreviewImage(
+      'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/profiles/user-123/avatar.jpg',
+      'face',
+    ).imageUrl).toContain('/c_fill,g_face,w_1200,h_630,q_auto,f_jpg/');
+  });
+
   it('leaves non-Cloudinary HTTPS profile images unchanged', () => {
     expect(getSocialPreviewImage('https://images.example.com/merchant-avatar.jpg')).toEqual({
-      url: 'https://images.example.com/merchant-avatar.jpg',
+      imageUrl: 'https://images.example.com/merchant-avatar.jpg',
     });
   });
 });

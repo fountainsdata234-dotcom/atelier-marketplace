@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
-import middleware, { applyShareMetadata, getShareMetadataRequest } from './middleware';
+import middleware, { applyShareMetadata, getShareMetadataRequest, getStaticPageShareMetadata } from './middleware';
 
 const referenceId = 'c3cb35e5-2d13-4e48-a7be-f8b8b31e25e0';
 
@@ -41,6 +41,18 @@ describe('style inspiration share links', () => {
       canonicalUrl: `https://www.fabsattire.com/inspiration/${referenceId}?share=v2`,
     });
     expect(getShareMetadataRequest(new URL('https://www.fabsattire.com/inspiration/not-a-uuid'))).toBeNull();
+  });
+
+  it('resolves legacy seller and post query links to their public metadata endpoints', () => {
+    const postId = '57155ac9-599d-46a3-a6af-c78a90c369a4';
+    expect(getShareMetadataRequest(new URL('https://www.fabsattire.com/marketplace?seller=%40mira-world'))).toEqual({
+      apiPath: '/api/public/share/profiles/mira-world',
+      canonicalUrl: 'https://www.fabsattire.com/marketplace?seller=%40mira-world',
+    });
+    expect(getShareMetadataRequest(new URL(`https://www.fabsattire.com/marketplace?post=${postId}`))).toEqual({
+      apiPath: `/api/public/share/posts/${postId}`,
+      canonicalUrl: `https://www.fabsattire.com/marketplace?post=${postId}`,
+    });
   });
 
   it('sets social preview tags to the shared inspiration image', () => {
@@ -120,6 +132,56 @@ describe('style inspiration share links', () => {
     expect(responseHtml).toContain(`<meta property="og:image" content="${imageUrl}">`);
     expect(responseHtml).toContain(`<meta name="twitter:image" content="${imageUrl}">`);
     expect(responseHtml).toContain(`<meta property="og:url" content="${versionedShareUrl}">`);
+  });
+});
+
+describe('general public page share metadata', () => {
+  it('describes the marketplace page instead of reusing homepage metadata', () => {
+    const share = getStaticPageShareMetadata(new URL('https://www.fabsattire.com/marketplace?category=fabrics'));
+
+    expect(share?.metadata).toMatchObject({
+      title: 'Marketplace | Fabsattire',
+      description: expect.stringContaining('Fabsattire marketplace'),
+      imageUrl: 'https://www.fabsattire.com/assets/fabsattire-social-preview-v1.jpg',
+      imageType: 'image/jpeg',
+      imageWidth: 1200,
+      imageHeight: 630,
+    });
+    expect(share?.canonicalUrl).toBe('https://www.fabsattire.com/marketplace');
+  });
+
+  it('serves marketplace metadata to crawlers that request */*', async () => {
+    const html = [
+      '<title>Fabsattire</title>',
+      '<meta name="description" content="Default description">',
+      '<meta property="og:title" content="Default title">',
+      '<meta property="og:description" content="Default description">',
+      '<meta property="og:url" content="https://www.fabsattire.com/">',
+      '<meta property="og:image" content="https://example.com/default.jpg">',
+      '<meta property="og:image:secure_url" content="https://example.com/default.jpg">',
+      '<meta property="og:image:alt" content="Default image">',
+      '<meta property="og:image:type" content="image/jpeg">',
+      '<meta property="og:image:width" content="1200">',
+      '<meta property="og:image:height" content="630">',
+      '<meta name="twitter:card" content="summary_large_image">',
+      '<meta name="twitter:title" content="Default title">',
+      '<meta name="twitter:description" content="Default description">',
+      '<meta name="twitter:image" content="https://example.com/default.jpg">',
+      '<meta name="twitter:image:alt" content="Default image">',
+    ].join('');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(html, { headers: { 'Content-Type': 'text/html' } })));
+
+    const response = await middleware(new Request('https://www.fabsattire.com/marketplace', {
+      headers: { Accept: '*/*', 'User-Agent': 'WhatsApp/2.24.20.79 A' },
+    }));
+    const responseHtml = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(responseHtml).toContain('<title>Marketplace | Fabsattire</title>');
+    expect(responseHtml).toContain('property="og:url" content="https://www.fabsattire.com/marketplace"');
+    expect(responseHtml).toContain('property="og:image" content="https://www.fabsattire.com/assets/fabsattire-social-preview-v1.jpg"');
+    expect(responseHtml).toContain('property="og:image:width" content="1200"');
+    expect(responseHtml).toContain('name="twitter:image" content="https://www.fabsattire.com/assets/fabsattire-social-preview-v1.jpg"');
   });
 });
 
