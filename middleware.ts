@@ -2,6 +2,7 @@
 
 const NONCE_FETCH_HEADER = 'x-csp-nonce-fetch';
 const SHARE_METADATA_API_ORIGIN = 'https://atelier-marketplace.onrender.com';
+const SITE_SHARE_IMAGE_URL = 'https://www.fabsattire.com/assets/fabsattire-social-preview-v1.jpg';
 
 interface ShareMetadata {
   title: string;
@@ -13,6 +14,60 @@ interface ShareMetadata {
   imageType?: string;
   imageWidth?: number;
   imageHeight?: number;
+}
+
+const STATIC_PAGE_SHARE_METADATA: Record<string, Pick<ShareMetadata, 'title' | 'description' | 'imageAlt'>> = {
+  '/': {
+    title: 'Fabsattire | Tailors, Fabrics & Bespoke Fashion',
+    description: 'Find skilled tailors, quality fabrics, and distinctive bespoke fashion. Explore maker collections and connect directly on Fabsattire.',
+    imageAlt: 'Fabsattire bespoke fashion, fabrics, and tailoring marketplace',
+  },
+  '/marketplace': {
+    title: 'Marketplace | Fabsattire',
+    description: 'Explore clothing, fabrics, and bespoke fashion from independent tailors and fabric sellers on the Fabsattire marketplace.',
+    imageAlt: 'Explore tailors, fabrics, and fashion on the Fabsattire marketplace',
+  },
+  '/artisan': {
+    title: 'Find an Artisan | Fabsattire',
+    description: 'Discover skilled tailors and fashion artisans near you, browse their profiles, and connect directly on Fabsattire.',
+    imageAlt: 'Find skilled tailors and fashion artisans on Fabsattire',
+  },
+  '/about': {
+    title: 'About Fabsattire',
+    description: 'Learn how Fabsattire connects customers with independent tailors, fashion artisans, and fabric sellers.',
+    imageAlt: 'About Fabsattire and its tailoring and fashion community',
+  },
+  '/contact': {
+    title: 'Contact Fabsattire',
+    description: 'Get in touch with the Fabsattire team for help with the marketplace, your account, or a partnership.',
+    imageAlt: 'Contact the Fabsattire team',
+  },
+  '/privacy': {
+    title: 'Privacy Policy | Fabsattire',
+    description: 'Read how Fabsattire handles personal information and protects user privacy.',
+    imageAlt: 'Fabsattire privacy policy',
+  },
+  '/terms': {
+    title: 'Terms of Service | Fabsattire',
+    description: 'Read the terms that apply when using the Fabsattire marketplace and services.',
+    imageAlt: 'Fabsattire terms of service',
+  },
+};
+
+export function getStaticPageShareMetadata(requestUrl: URL): { metadata: ShareMetadata; canonicalUrl: string } | null {
+  const page = STATIC_PAGE_SHARE_METADATA[requestUrl.pathname.replace(/\/$/, '') || '/'];
+  if (!page) return null;
+
+  return {
+    metadata: {
+      ...page,
+      imageUrl: SITE_SHARE_IMAGE_URL,
+      imageType: 'image/jpeg',
+      imageWidth: 1200,
+      imageHeight: 630,
+    },
+    canonicalUrl: new URL(requestUrl.pathname, requestUrl.origin).href,
+  };
 }
 
 const buildCsp = (nonce: string) =>
@@ -142,6 +197,22 @@ export function applyShareMetadata(html: string, metadata: ShareMetadata, canoni
 }
 
 export function getShareMetadataRequest(requestUrl: URL): { apiPath: string; canonicalUrl: string } | null {
+  const queryPostId = requestUrl.searchParams.get('post');
+  if (queryPostId && /^[0-9a-f-]{36}$/i.test(queryPostId)) {
+    return {
+      apiPath: `/api/public/share/posts/${encodeURIComponent(queryPostId)}`,
+      canonicalUrl: requestUrl.href,
+    };
+  }
+
+  const querySellerHandle = requestUrl.searchParams.get('seller');
+  if (querySellerHandle && /^[a-z0-9._-]+$/i.test(querySellerHandle.replace(/^@/, ''))) {
+    return {
+      apiPath: `/api/public/share/profiles/${encodeURIComponent(querySellerHandle.replace(/^@/, ''))}`,
+      canonicalUrl: requestUrl.href,
+    };
+  }
+
   const collectionMatch = requestUrl.pathname.match(/^\/@([^/]+)\/collection\/([^/]+)$/i);
   if (collectionMatch) {
     let handle: string;
@@ -311,7 +382,9 @@ export default async function middleware(request: Request) {
   const isCollectionShareRoute = /^\/@[^/]+\/collection\/[^/]+$/i.test(requestUrl.pathname);
   const isStyleReferenceShareRoute = /^\/inspiration\/[0-9a-f-]{36}$/i.test(requestUrl.pathname)
     || (requestUrl.pathname === '/marketplace' && requestUrl.searchParams.has('inspiration'));
-  if (!accept.includes('text/html') && !isProfileShareRoute && !isPostShareRoute && !isCollectionShareRoute && !isStyleReferenceShareRoute) {
+  const staticPageShareMetadata = getStaticPageShareMetadata(requestUrl);
+  const isQueryShareRoute = Boolean(requestUrl.searchParams.get('seller') || requestUrl.searchParams.get('post'));
+  if (!accept.includes('text/html') && !isProfileShareRoute && !isPostShareRoute && !isCollectionShareRoute && !isStyleReferenceShareRoute && !staticPageShareMetadata && !isQueryShareRoute) {
     return next({ headers: { 'Content-Security-Policy': csp } });
   }
 
@@ -368,8 +441,10 @@ export default async function middleware(request: Request) {
       headers,
     });
   }
-  const pageHtml = shareMetadata
-    ? applyShareMetadata(html, shareMetadata, shareMetadataRequest?.canonicalUrl || `${requestUrl.origin}${requestUrl.pathname}`)
+  const pageMetadata = shareMetadata || (!shareMetadataRequest ? staticPageShareMetadata?.metadata : null);
+  const pageCanonicalUrl = shareMetadataRequest?.canonicalUrl || staticPageShareMetadata?.canonicalUrl || `${requestUrl.origin}${requestUrl.pathname}`;
+  const pageHtml = pageMetadata
+    ? applyShareMetadata(html, pageMetadata, pageCanonicalUrl)
     : html;
   return new Response(injectNonce(pageHtml, nonce), {
     status: originResponse.status,

@@ -43,7 +43,7 @@ describe('merchant social preview images', () => {
     expect(getSocialPreviewImage(
       'https://res.cloudinary.com/atelier-test/image/upload/v1740000000/profiles/user-123/avatar.jpg',
     )).toEqual({
-      url: 'https://res.cloudinary.com/atelier-test/image/upload/c_fill,g_face,w_1200,h_630,q_auto,f_jpg/v1740000000/profiles/user-123/avatar.jpg',
+      imageUrl: 'https://res.cloudinary.com/atelier-test/image/upload/c_fill,g_face,w_1200,h_630,q_auto,f_jpg/v1740000000/profiles/user-123/avatar.jpg',
       imageType: 'image/jpeg',
       imageWidth: 1200,
       imageHeight: 630,
@@ -52,7 +52,7 @@ describe('merchant social preview images', () => {
 
   it('leaves non-Cloudinary HTTPS profile images unchanged', () => {
     expect(getSocialPreviewImage('https://images.example.com/merchant-avatar.jpg')).toEqual({
-      url: 'https://images.example.com/merchant-avatar.jpg',
+      imageUrl: 'https://images.example.com/merchant-avatar.jpg',
     });
   });
 });

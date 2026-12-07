@@ -18,7 +18,7 @@ if (cloudinaryConfigured) {
 export { cloudinary, cloudinaryConfigured };
 
 export interface SocialPreviewImage {
-  url: string;
+  imageUrl: string;
   imageType?: string;
   imageWidth?: number;
   imageHeight?: number;
@@ -36,7 +36,7 @@ export function getSocialPreviewImage(value: string): SocialPreviewImage {
         `${uploadPath}c_fill,g_face,w_1200,h_630,q_auto,f_jpg/`,
       );
       return {
-        url: imageUrl.href,
+        imageUrl: imageUrl.href,
         imageType: 'image/jpeg',
         imageWidth: 1200,
         imageHeight: 630,
@@ -44,7 +44,7 @@ export function getSocialPreviewImage(value: string): SocialPreviewImage {
     }
   }
 
-  return { url: imageUrl.href };
+  return { imageUrl: imageUrl.href };
 }
 
 export function parseCloudinaryImagePublicId(value: string, expectedCloudName: string): string | null {
