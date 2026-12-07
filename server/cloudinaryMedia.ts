@@ -24,16 +24,17 @@ export interface SocialPreviewImage {
   imageHeight?: number;
 }
 
-export function getSocialPreviewImage(value: string): SocialPreviewImage {
+export function getSocialPreviewImage(value: string, focus: 'auto' | 'face' = 'auto'): SocialPreviewImage {
   const imageUrl = new URL(value);
   if (imageUrl.protocol !== 'https:') throw new Error('Social preview images must use HTTPS.');
 
   if (imageUrl.hostname === 'res.cloudinary.com' && !imageUrl.search && !imageUrl.hash) {
     const uploadPath = '/image/upload/';
     if (imageUrl.pathname.includes(uploadPath)) {
+      const gravity = focus === 'face' ? 'g_face' : 'g_auto';
       imageUrl.pathname = imageUrl.pathname.replace(
         uploadPath,
-        `${uploadPath}c_fill,g_face,w_1200,h_630,q_auto,f_jpg/`,
+        `${uploadPath}c_fill,${gravity},w_1200,h_630,q_auto,f_jpg/`,
       );
       return {
         imageUrl: imageUrl.href,

@@ -3673,12 +3673,12 @@ app.get('/api/public/share/style-references/:referenceId', async (req, res) => {
     }
 
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    const previewImage = getSocialPreviewImage(imageUrl.href);
     res.json({
       title: 'Style inspiration | Fabsattire',
       description: 'Explore this style inspiration on Fabsattire.',
-      imageUrl: imageUrl.href,
+      ...previewImage,
       imageAlt: 'Fashion style and fabric inspiration from Fabsattire',
-      imageType: 'image/jpeg',
     });
   } catch (error) {
     console.error('Unable to load public style-reference share metadata.', error);
@@ -3716,6 +3716,7 @@ app.get('/api/public/share/collections/:handle/:collectionId', async (req, res) 
     const canonicalUrl = `https://www.fabsattire.com/@${sellerHandle}/collection/${encodeURIComponent(String(collection.id || collectionId))}`;
     const sellerUrl = `https://www.fabsattire.com/@${sellerHandle}`;
     const pageDescription = description || `Explore ${title}, a collection from ${sellerName} on Fabsattire.`;
+    const previewImage = getSocialPreviewImage(imageUrls[0]);
     const structuredData = readiness.isIndexable
       ? {
         '@context': 'https://schema.org',
@@ -3771,7 +3772,7 @@ app.get('/api/public/share/collections/:handle/:collectionId', async (req, res) 
       },
       title: `${title} by ${sellerName} | Fabsattire`,
       description: pageDescription,
-      imageUrl: imageUrls[0],
+      ...previewImage,
       imageAlt: `${title} collection by ${sellerName}`,
       structuredData,
     });
@@ -3819,7 +3820,7 @@ app.get('/api/public/share/profiles/:handle', async (req, res) => {
 
     const name = listingText(profile.shop_name || profile.shopName || profile.name, 120) || 'Independent merchant';
     const description = listingText(profile.bio, 300) || `Meet ${name} on Fabsattire.`;
-    const previewImage = getSocialPreviewImage(imageUrl.href);
+    const previewImage = getSocialPreviewImage(imageUrl.href, 'face');
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
     res.json({
       title: `${name} | Fabsattire`,
@@ -3886,16 +3887,21 @@ app.get('/api/public/share/posts/:postId', async (req, res) => {
         : undefined;
     const imageWidth = Number(primaryAssetRecord?.width);
     const imageHeight = Number(primaryAssetRecord?.height);
+    const previewImage = getSocialPreviewImage(imageUrl.href);
+    const previewWidth = previewImage.imageWidth
+      || (Number.isSafeInteger(imageWidth) && imageWidth > 0 ? imageWidth : undefined);
+    const previewHeight = previewImage.imageHeight
+      || (Number.isSafeInteger(imageHeight) && imageHeight > 0 ? imageHeight : undefined);
 
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
     res.json({
       title: `${title}${sellerName ? ` by ${sellerName}` : ''} | Fabsattire`,
       description,
-      imageUrl: imageUrl.href,
+      ...previewImage,
       imageAlt,
-      ...(imageType ? { imageType } : {}),
-      ...(Number.isSafeInteger(imageWidth) && imageWidth > 0 ? { imageWidth } : {}),
-      ...(Number.isSafeInteger(imageHeight) && imageHeight > 0 ? { imageHeight } : {}),
+      ...(!previewImage.imageType && imageType ? { imageType } : {}),
+      ...(previewWidth ? { imageWidth: previewWidth } : {}),
+      ...(previewHeight ? { imageHeight: previewHeight } : {}),
     });
   } catch (error) {
     console.error('Unable to load public post share metadata.', error);
