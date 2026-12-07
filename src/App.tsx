@@ -111,7 +111,6 @@ export default function App() {
   ));
   const isAndroidDevice = /android/i.test(navigator.userAgent);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<Set<string>>(() => new Set());
   const notificationTimeouts = useRef(new Map<string, number>());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [imageViewer, setImageViewer] = useState<{ src: string; alt: string; isPost: boolean; postId?: string } | null>(null);
@@ -1090,38 +1089,72 @@ export default function App() {
       setNotifications([]);
       return;
     }
+
+    let active = true;
+    let loading = false;
+    const refreshNotifications = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const remoteNotifications = await api.getNotifications();
+        if (!active) return;
+        storageService.mergeNotifications(remoteNotifications);
+        setNotifications(storageService.getNotifications(currentUser.id).slice(0, 4));
+      } catch (error) {
+        console.warn('Remote notifications could not be loaded.', error);
+      } finally {
+        loading = false;
+      }
+    };
+
     setNotifications(storageService.getNotifications(currentUser.id).slice(0, 4));
-    void api.getNotifications().then((remoteNotifications: AppNotification[]) => {
-      storageService.mergeNotifications(remoteNotifications);
-      setNotifications(storageService.getNotifications(currentUser.id).slice(0, 4));
-    }).catch((error: unknown) => console.warn('Remote notifications could not be loaded.', error));
+    void refreshNotifications();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshNotifications();
+    }, 30_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refreshNotifications();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [currentUser?.id]);
+
+  const dismissNotification = useCallback((notificationId: string) => {
+    const userId = currentUser?.id;
+    const timeoutId = notificationTimeouts.current.get(notificationId);
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    notificationTimeouts.current.delete(notificationId);
+    if (userId) storageService.markNotificationRead(userId, notificationId);
+    setNotifications(previous => previous.map(item => item.id === notificationId ? { ...item, isRead: true } : item));
+
+    if (userId && !notificationId.startsWith('notif-')) {
+      void api.markNotificationRead(notificationId).catch(error => {
+        console.warn('Notification dismissal could not be saved to the server.', error);
+      });
+    }
   }, [currentUser?.id]);
 
   useEffect(() => {
     notifications.forEach(notification => {
       if (notification.isRead
-        || dismissedNotificationIds.has(notification.id)
         || notificationTimeouts.current.has(notification.id)) return;
 
       const timeoutId = window.setTimeout(() => {
         notificationTimeouts.current.delete(notification.id);
-        setDismissedNotificationIds(previous => new Set(previous).add(notification.id));
+        dismissNotification(notification.id);
       }, 6_000);
       notificationTimeouts.current.set(notification.id, timeoutId);
     });
-  }, [notifications, dismissedNotificationIds]);
+  }, [notifications, dismissNotification]);
 
   useEffect(() => () => {
     notificationTimeouts.current.forEach(timeoutId => window.clearTimeout(timeoutId));
     notificationTimeouts.current.clear();
   }, []);
-
-  const dismissNotification = (notificationId: string) => {
-    const timeoutId = notificationTimeouts.current.get(notificationId);
-    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-    notificationTimeouts.current.delete(notificationId);
-    setDismissedNotificationIds(previous => new Set(previous).add(notificationId));
-  };
 
   useEffect(() => {
     sessionStorage.setItem('fabsattire_active_view', currentView);
@@ -1313,7 +1346,7 @@ export default function App() {
       <NeedleThreadBackground isDarkMode={isDarkMode} />
 
       <AnimatePresence>
-        {notifications.filter(item => !item.isRead && !dismissedNotificationIds.has(item.id)).slice(0, 3).map(item => (
+        {notifications.filter(item => !item.isRead).slice(0, 3).map(item => (
           <motion.div
             key={item.id}
             initial={{ opacity: 0, y: -20, x: 30 }}

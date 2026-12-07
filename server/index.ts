@@ -117,14 +117,19 @@ import {
   findNearbySellers,
   listProfiles,
   markMessagesRead,
+  markNotificationRead,
   markNotificationsRead,
   removePushToken,
+  removeWebPushSubscription,
   recordListingChange,
   renameSellerListingTitles,
   pruneAdminActivityLog,
   savePromoPlans,
   toggleFollow,
   savePushToken,
+  saveWebPushSubscription,
+  getProfileFollowerIds,
+  getWebPushSubscriptionsForUsers,
   supabaseDataEnabled,
   toggleLike,
   toggleSave,
@@ -148,6 +153,8 @@ import {
   getStoryCounts,
   type ProfileRecord,
 } from './supabaseData.js';
+import { createFollowerNotificationRecords } from './followerNotifications.js';
+import { getWebPushPublicKey, isSupportedWebPushEndpoint, isWebPushConfigured, sendWebPushNotification } from './webPush.js';
 import {
   matchesAdminActivityQuery,
   sanitizeActivitySearch,
@@ -1125,6 +1132,68 @@ async function sendTopicPush(topic: string, title: string, body: string, url: st
   }
 }
 
+async function notifyMerchantFollowers(
+  merchantId: string,
+  notification: { title: string; body: string; actionUrl: string },
+) {
+  if (!supabaseDataEnabled) return;
+  const createdAt = new Date().toISOString();
+  let followerIds: string[];
+  try {
+    followerIds = await getProfileFollowerIds(merchantId);
+    const records = createFollowerNotificationRecords(followerIds, merchantId, {
+      title: notification.title,
+      body: notification.body,
+      type: 'system',
+      created_at: createdAt,
+      is_read: false,
+      action_url: notification.actionUrl,
+    });
+    for (let index = 0; index < records.length; index += 500) {
+      await createNotifications(records.slice(index, index + 500));
+    }
+    followerIds = records.map(record => record.user_id);
+  } catch (error) {
+    console.error('Follower notifications could not be saved.', error);
+    return;
+  }
+
+  if (!isWebPushConfigured() || followerIds.length === 0) return;
+  try {
+    const subscriptions = await getWebPushSubscriptionsForUsers(followerIds);
+    const payload = JSON.stringify({
+      title: notification.title,
+      body: notification.body,
+      url: new URL(notification.actionUrl, WEB_APP_URL).toString(),
+    });
+    for (let index = 0; index < subscriptions.length; index += 25) {
+      await Promise.all(subscriptions.slice(index, index + 25).map(async subscription => {
+        try {
+          await sendWebPushNotification({
+            endpoint: subscription.endpoint,
+            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+          }, payload);
+        } catch (error) {
+          const statusCode = error && typeof error === 'object'
+            ? (error as { statusCode?: unknown }).statusCode
+            : undefined;
+          if (statusCode === 404 || statusCode === 410) {
+            try {
+              await removeWebPushSubscription(subscription.user_id, subscription.endpoint);
+            } catch (cleanupError) {
+              console.warn('An expired phone notification subscription could not be removed.', cleanupError);
+            }
+          } else {
+            console.warn('A follower phone notification could not be delivered.', error);
+          }
+        }
+      }));
+    }
+  } catch (error) {
+    console.warn('Follower phone notifications could not be delivered.', error);
+  }
+}
+
 async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
@@ -1994,6 +2063,49 @@ app.get('/api/location/countries/:countryCode/states/:regionCode/cities', (req, 
   res.json(cities);
 });
 
+app.get('/api/push/vapid-public-key', (_req: Request, res: Response) => {
+  res.json({ publicKey: getWebPushPublicKey() });
+});
+
+app.post('/api/push/subscriptions', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  if (!isWebPushConfigured()) {
+    res.status(503).json({ error: 'Phone notifications are not configured on this server.' });
+    return;
+  }
+  const subscription = req.body?.subscription;
+  const endpoint = typeof subscription?.endpoint === 'string' ? subscription.endpoint.trim() : '';
+  const p256dh = typeof subscription?.keys?.p256dh === 'string' ? subscription.keys.p256dh.trim() : '';
+  const auth = typeof subscription?.keys?.auth === 'string' ? subscription.keys.auth.trim() : '';
+  if (!isSupportedWebPushEndpoint(endpoint) || endpoint.length > 2048
+    || !/^[A-Za-z0-9_-]{32,256}$/.test(p256dh)
+    || !/^[A-Za-z0-9_-]{16,256}$/.test(auth)) {
+    res.status(400).json({ error: 'A valid browser push subscription is required.' });
+    return;
+  }
+  try {
+    await saveWebPushSubscription(req.authUser!.uid, { endpoint, keys: { p256dh, auth } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Web Push subscription could not be saved.', error);
+    res.status(503).json({ error: 'Phone alerts could not be enabled on this device.' });
+  }
+});
+
+app.delete('/api/push/subscriptions', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+  if (!isSupportedWebPushEndpoint(endpoint) || endpoint.length > 2048) {
+    res.status(400).json({ error: 'A valid browser push subscription is required.' });
+    return;
+  }
+  try {
+    await removeWebPushSubscription(req.authUser!.uid, endpoint);
+    res.status(204).send();
+  } catch (error) {
+    console.error('Web Push subscription could not be removed.', error);
+    res.status(503).json({ error: 'Phone alerts could not be disabled on this device.' });
+  }
+});
+
 app.post('/api/push/subscribe', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
   if (!token || token.length > 4096) {
@@ -2255,6 +2367,13 @@ app.post('/api/seller-collections', requireAuth, requireActiveAccount, async (re
       title,
       description,
       imageUrls,
+    });
+    const handle = getHandleSlug(String(profile?.handle || ''));
+    const merchantName = String(profile?.shopName || profile?.name || 'A merchant you follow');
+    await notifyMerchantFollowers(req.authUser!.uid, {
+      title: `New collection from ${merchantName}`,
+      body: `${merchantName} added the "${title}" collection.`,
+      actionUrl: handle ? `/@${handle}/collection/${encodeURIComponent(String(collection.id))}` : '/',
     });
     await recordSiteActivity({
       eventType: 'collection_created',
@@ -2546,6 +2665,13 @@ app.post('/api/stories', requireAuth, requireActiveAccount, async (req: Authenti
       cloudinaryPublicId: publicId,
       expiresAt,
       caption: String(req.body?.caption || '').trim().slice(0, 280),
+    });
+    const handle = getHandleSlug(String(profile?.handle || ''));
+    const merchantName = String(profile?.shopName || profile?.name || 'A merchant you follow');
+    await notifyMerchantFollowers(req.authUser!.uid, {
+      title: `New story from ${merchantName}`,
+      body: `${merchantName} shared a new 24-hour story.`,
+      actionUrl: handle ? `/@${handle}` : '/',
     });
     await recordSiteActivity({
       eventType: 'story_created',
@@ -2929,6 +3055,25 @@ app.post('/api/notifications/read', requireAuth, requireActiveAccount, async (re
       snapshot.docs.forEach(doc => batch.update(doc.ref, { isRead: true }));
       await batch.commit();
     }
+  }
+  res.status(204).send();
+});
+
+app.post('/api/notifications/:notificationId/read', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
+  const notificationId = String(req.params.notificationId || '').trim();
+  if (!notificationId || notificationId.length > 128 || notificationId.includes('/')) {
+    res.status(400).json({ error: 'A valid notification is required.' });
+    return;
+  }
+  if (supabaseDataEnabled) {
+    if (!isUuid(notificationId)) {
+      res.status(400).json({ error: 'A valid notification is required.' });
+      return;
+    }
+    await markNotificationRead(req.authUser!.uid, notificationId);
+  } else {
+    await firestore.collection('profiles').doc(req.authUser!.uid)
+      .collection('notifications').doc(notificationId).update({ isRead: true });
   }
   res.status(204).send();
 });
@@ -6700,8 +6845,15 @@ app.patch('/api/admin/listings/:listingId/moderation', requireAuth, requireAdmin
   });
   if (decision === 'approve') {
     const author = listing.author as Record<string, unknown> || {};
-    const authorHandle = String(author.handle || '').replace(/^@/, '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '-') || 'atelier';
-    void sendTopicPush('marketplace_updates', 'New atelier listing', `${String(listing.title || 'A new listing')} is now available.`, `/@${authorHandle}/post/${encodeURIComponent(req.params.listingId)}`, 'new-post');
+    const authorHandle = getHandleSlug(String(author.handle || ''));
+    const authorName = String(author.shop_name || author.name || author.handle || 'A merchant you follow');
+    const postUrl = authorHandle ? `/@${authorHandle}/post/${encodeURIComponent(req.params.listingId)}` : '/';
+    await notifyMerchantFollowers(String(listing.author_id), {
+      title: `New post from ${authorName}`,
+      body: `${authorName} published "${String(listing.title || 'a new listing')}".`,
+      actionUrl: postUrl,
+    });
+    void sendTopicPush('marketplace_updates', 'New atelier listing', `${String(listing.title || 'A new listing')} is now available.`, postUrl, 'new-post');
   }
   invalidatePublicCaches();
   res.json(snakeToCamel(updated));

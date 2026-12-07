@@ -607,8 +607,14 @@ export const api = {
   getDiscoveryEvents: () => request<DiscoveryEvent[]>('/api/discovery-events'),
   getNotifications: () => request<AppNotification[]>('/api/notifications'),
   markNotificationsRead: () => request<void>('/api/notifications/read', { method: 'POST' }),
+  markNotificationRead: (notificationId: string) => request<void>(`/api/notifications/${encodeURIComponent(notificationId)}/read`, { method: 'POST' }),
   getUnreadInboxCount: () => request<{ count: number }>('/api/inbox/unread-count'),
   getMessages: () => request<DirectMessage[]>('/api/messages'),
+  getWebPushVapidPublicKey: () => request<{ publicKey: string | null }>('/api/push/vapid-public-key'),
+  saveWebPushSubscription: (subscription: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    request<{ ok: boolean }>('/api/push/subscriptions', { method: 'POST', body: JSON.stringify({ subscription }) }),
+  removeWebPushSubscription: (endpoint: string) =>
+    request<void>('/api/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint }) }),
   registerPushToken: (token: string) => request<{ ok: boolean }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ token }) }),
   removePushToken: (token: string) => request<void>('/api/push/subscribe', { method: 'DELETE', body: JSON.stringify({ token }) }),
   deleteMessage: (messageId: string) => request<void>(`/api/admin/messages/${messageId}`, { method: 'DELETE' }),

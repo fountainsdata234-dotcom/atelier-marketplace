@@ -449,6 +449,14 @@ export async function toggleFollow(targetId: string, userId: string): Promise<{ 
   return { followers: updated.followers, isFollowing };
 }
 
+export async function getProfileFollowerIds(userId: string): Promise<string[]> {
+  const { data, error } = await requireClient().from('profiles').select('followers').eq('id', userId).single();
+  if (error) throw normalizeError(error);
+  return Array.isArray(data.followers)
+    ? [...new Set(data.followers.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0))]
+    : [];
+}
+
 export async function updateProfile(uid: string, values: ProfileRecord): Promise<ProfileRecord> {
   const { data, error } = await requireClient().from('profiles').update(toDatabaseRecord(values)).eq('id', uid).select('*').single();
   if (error) throw normalizeError(error);
@@ -1862,6 +1870,15 @@ export async function markNotificationsRead(userId: string): Promise<void> {
   if (error) throw normalizeError(error);
 }
 
+export async function markNotificationRead(userId: string, notificationId: string): Promise<void> {
+  const { error } = await requireClient()
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('user_id', userId)
+    .eq('id', notificationId);
+  if (error) throw normalizeError(error);
+}
+
 export async function createDiscoveryEvent(values: ProfileRecord): Promise<ProfileRecord> {
   const { data, error } = await requireClient().from('discovery_events').insert(values).select('*').single();
   if (error) throw normalizeError(error);
@@ -1884,6 +1901,55 @@ export async function savePushToken(userId: string, token: string): Promise<void
 export async function removePushToken(userId: string, token: string): Promise<void> {
   const hash = await import('node:crypto').then(({ createHash }) => createHash('sha256').update(token).digest('hex'));
   const { error } = await requireClient().from('push_tokens').delete().eq('token_hash', hash).eq('user_id', userId);
+  if (error) throw normalizeError(error);
+}
+
+export interface WebPushSubscriptionRecord {
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+export async function getWebPushSubscriptionsForUsers(userIds: string[]): Promise<WebPushSubscriptionRecord[]> {
+  const uniqueIds = [...new Set(userIds.filter(Boolean))];
+  const records: WebPushSubscriptionRecord[] = [];
+  for (let index = 0; index < uniqueIds.length; index += 200) {
+    const { data, error } = await requireClient()
+      .from('web_push_subscriptions')
+      .select('user_id,endpoint,p256dh,auth')
+      .in('user_id', uniqueIds.slice(index, index + 200));
+    if (error) throw normalizeError(error);
+    records.push(...(data || []));
+  }
+  return records;
+}
+
+export async function saveWebPushSubscription(
+  userId: string,
+  subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+): Promise<void> {
+  const endpointHash = await import('node:crypto')
+    .then(({ createHash }) => createHash('sha256').update(subscription.endpoint).digest('hex'));
+  const { error } = await requireClient().from('web_push_subscriptions').upsert({
+    endpoint_hash: endpointHash,
+    user_id: userId,
+    endpoint: subscription.endpoint,
+    p256dh: subscription.keys.p256dh,
+    auth: subscription.keys.auth,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'endpoint_hash' });
+  if (error) throw normalizeError(error);
+}
+
+export async function removeWebPushSubscription(userId: string, endpoint: string): Promise<void> {
+  const endpointHash = await import('node:crypto')
+    .then(({ createHash }) => createHash('sha256').update(endpoint).digest('hex'));
+  const { error } = await requireClient()
+    .from('web_push_subscriptions')
+    .delete()
+    .eq('endpoint_hash', endpointHash)
+    .eq('user_id', userId);
   if (error) throw normalizeError(error);
 }
 

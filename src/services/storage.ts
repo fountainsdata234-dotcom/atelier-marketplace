@@ -182,6 +182,19 @@ export const storageService = {
     }
   },
 
+  markNotificationRead(userId: string, notificationId: string): void {
+    try {
+      const all = this.getNotifications();
+      const updated = all.map(item => item.userId === userId && item.id === notificationId
+        ? { ...item, isRead: true }
+        : item);
+      localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('atelier_notifications_updated'));
+    } catch {
+      // Notifications are best-effort state only.
+    }
+  },
+
   recordDiscoveryEvent(itemId: string, eventType: DiscoveryEventType, userId?: string): void {
     try {
       const scope = this.getRecommendationScope(userId);

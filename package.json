@@ -17,6 +17,7 @@
     "migrate:supabase-media-to-cloudinary": "node --env-file-if-exists=.env.local scripts/migrate-supabase-media-to-cloudinary.mjs",
     "reconcile:cloudinary-media": "node --env-file-if-exists=.env.local scripts/reconcile-cloudinary-media.mjs",
     "server:check": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.server.json",
+    "push:generate-vapid-keys": "web-push generate-vapid-keys --json",
     "clean": "rm -rf dist server.js",
     "lint": "node ./node_modules/typescript/bin/tsc --noEmit",
     "postinstall": "node scripts/patch-three-fbx-loader.mjs"
@@ -45,6 +46,7 @@
     "sharp": "^0.35.5",
     "three": "^0.186.0",
     "vite": "^6.4.6",
+    "web-push": "^3.6.7",
     "zod": "^4.6.6",
     "zustand": "^5.0.15"
   },
@@ -55,6 +57,7 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
+    "@types/web-push": "^3.6.4",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.1.14",

@@ -379,6 +379,16 @@ create table if not exists public.push_tokens (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.web_push_subscriptions (
+  endpoint_hash text primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  endpoint text not null,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.settings (
   id text primary key,
   data jsonb not null default '{}'::jsonb,
@@ -420,6 +430,7 @@ alter table public.fabric_requests enable row level security;
 alter table public.notifications enable row level security;
 alter table public.discovery_events enable row level security;
 alter table public.push_tokens enable row level security;
+alter table public.web_push_subscriptions enable row level security;
 alter table public.settings enable row level security;
 alter table public.seller_collections enable row level security;
 alter table public.marketplace_style_references enable row level security;
@@ -649,4 +660,5 @@ create index if not exists messages_recipient_idx on public.messages(recipient_i
 create index if not exists fabric_requests_buyer_idx on public.fabric_requests(buyer_id, created_at desc);
 create index if not exists fabric_requests_seller_idx on public.fabric_requests(seller_id, created_at desc);
 create index if not exists notifications_user_idx on public.notifications(user_id, created_at desc);
+create index if not exists web_push_subscriptions_user_idx on public.web_push_subscriptions(user_id);
 create index if not exists discovery_events_user_idx on public.discovery_events(user_id, timestamp);

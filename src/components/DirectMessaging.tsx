@@ -6,6 +6,7 @@ import { storageService } from '../services/storage';
 import { api } from '../services/api';
 import { buildGuidedInquiryMessage } from '../utils/guidedInquiry';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
+import { PushNotificationSettings } from './PushNotificationSettings';
 
 const renderMessageContent = (content: string): React.ReactNode[] => content.split(/(https:\/\/[^\s]+)/g).map((part, index) => {
   if (!part.startsWith('https://')) return part;
@@ -232,6 +233,7 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
+            {activeTab === 'announcements' && <PushNotificationSettings isDarkMode={isDarkMode} />}
             {activeTab === 'announcements' ? announcementMessages.length === 0 && notifications.length === 0 ? (
               <div className="p-6 text-center text-xs text-neutral-400">No announcements yet.</div>
             ) : (
