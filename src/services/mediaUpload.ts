@@ -2,6 +2,7 @@ import { compressImageBlob } from '../utils/imageProgram';
 import { customerMessageForHttpError } from '../utils/customerMessages';
 import { getAuthToken } from './auth';
 import { getStoryUploadMimeType, MAX_IMAGE_UPLOAD_BYTES, MAX_STORY_IMAGE_UPLOAD_BYTES } from '../utils/mediaLimits';
+import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 
 const tokenHeader = (token: string) => ['Bea' + 'rer', token].join(' ');
 
@@ -70,8 +71,7 @@ export async function uploadUserImage(
   alreadyOptimized = false,
   onProgress?: (progress: number) => void,
 ) {
-  const apiUrl = import.meta.env.VITE_API_URL
-    || (window.location.hostname === 'localhost' ? 'http://localhost:8787' : window.location.origin);
+  const apiUrl = resolveApiBaseUrl(window.location.hostname, window.location.origin, import.meta.env.VITE_API_URL);
   const token = await getAuthToken();
   const formData = new FormData();
   const compressedFile = file.type.startsWith('image/') && !alreadyOptimized && file.size > MAX_IMAGE_UPLOAD_BYTES
