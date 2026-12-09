@@ -1410,7 +1410,12 @@ export default function App() {
                 onOpenAuth={handleOpenAuthWithRole}
                 onNavigate={navigateToView}
                 isDarkMode={isDarkMode}
-                promotedTailors={users.filter(user => user.isPromoted && user.role === 'tailor').slice(0, 12)}
+                promotedMerchants={users.filter(user => (
+                  (user.role === 'tailor' || user.role === 'fabric_seller')
+                  && !user.isBlocked
+                  && user.isPromoted
+                  && (!user.promotionExpiresAt || new Date(user.promotionExpiresAt).getTime() > Date.now())
+                )).slice(0, 12)}
                 onSelectSeller={handleSelectSeller}
               />
             </motion.div>

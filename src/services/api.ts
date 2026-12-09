@@ -5,6 +5,7 @@ import { uploadFormDataWithProgress } from './mediaUpload';
 import { customerMessageForHttpError, customerMessageForNetworkError, safeCustomerErrorMessage } from '../utils/customerMessages';
 import { MAX_IMAGE_UPLOAD_BYTES, getStoryUploadMimeType, getStoryUploadSizeError, getStoryUploadTypeError } from '../utils/mediaLimits';
 import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
+import type { PostSlotUsage } from '../utils/monetization';
 
 const API_URL = resolveApiBaseUrl(window.location.hostname, window.location.origin, import.meta.env.VITE_API_URL);
 const PUBLIC_READ_CACHE_TTL_MS = 60_000;
@@ -252,7 +253,13 @@ export const api = {
     method: 'POST',
     body: JSON.stringify({ planId }),
   }),
-  verifyPaystackPayment: (reference: string) => request<{ status: string; expiresAt?: string }>(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`),
+  verifyPaystackPayment: (reference: string) => request<{ status: string; isPromoted?: boolean; expiresAt?: string }>(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`),
+  getPostSlotUsage: () => request<PostSlotUsage>('/api/post-slots/usage'),
+  initializePostSlotPayment: (quantity: number) => request<{ authorizationUrl: string; reference: string }>('/api/post-slots/initialize', {
+    method: 'POST',
+    body: JSON.stringify({ quantity }),
+  }),
+  verifyPostSlotPayment: (reference: string) => request<{ status: string; purchasedSlots?: number; quantity?: number }>(`/api/post-slots/verify?reference=${encodeURIComponent(reference)}`),
   getLocationCountries: () => request<LocationCountry[]>('/api/location/countries'),
   getLocationCurrencies: () => request<LocationCurrency[]>('/api/location/currencies'),
   resolveMapLocations: (locations: Array<{ id: string; location: UserLocation }>) => request<Array<{ id: string; location: UserLocation }>>('/api/location/resolve', {

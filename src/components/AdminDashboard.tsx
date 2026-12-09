@@ -17,6 +17,7 @@ import {
   type AdminActivityCategory,
   type AdminActivityPeriod,
 } from '../utils/adminActivityLog';
+import { PROMOTION_PLANS } from '../utils/monetization';
 
 const LUMINA_WELCOME = "Hi? I’m Lumina ✨ What will you want me to help you with today, boss? 😂";
 type ProviderTelemetry = Awaited<ReturnType<typeof api.getProviderTelemetry>>;
@@ -1610,7 +1611,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div>
               <h2 className="text-xl font-serif font-bold">3 Promotion / Premium Plan Templates</h2>
               <p className={`text-xs ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
-                Fill in these 3 customizable cards. Sellers view them in their studio and click to contact your WhatsApp to purchase promotions.
+                Paystack terms are fixed at 30, 180, and 365 days for ₦5,000, ₦25,000, and ₦50,000. Only the card badge and color are customizable.
               </p>
             </div>
 
@@ -1619,7 +1620,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               className="px-5 py-2.5 rounded-xl text-xs font-semibold text-neutral-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:shadow-lg hover:shadow-amber-500/20 transition-all flex items-center gap-2 cursor-pointer self-start sm:self-auto"
             >
               <Save className="w-4 h-4" />
-              <span>Save All 3 Templates</span>
+              <span>Save Plan Badges</span>
             </button>
           </div>
 
@@ -1631,7 +1632,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {editablePlans.map((plan, index) => (
+            {editablePlans.map((plan, index) => {
+              const planKey = plan.id === 'promo-1'
+                ? 'starter'
+                : plan.id === 'promo-2'
+                  ? 'professional'
+                  : plan.id === 'promo-3' ? 'premium' : null;
+              const terms = planKey ? PROMOTION_PLANS[planKey] : null;
+              return (
               <div
                 key={plan.id}
                 className="p-5 rounded-2xl border border-neutral-800 bg-neutral-900/40 space-y-4"
@@ -1660,63 +1668,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] text-neutral-400 mb-1">Card Caption / Title</label>
+                  <label className="block text-[10px] text-neutral-400 mb-1">Card Caption / Title (fixed)</label>
                   <input
                     type="text"
-                    value={plan.caption}
-                    onChange={(e) => handlePlanChange(index, 'caption', e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700 font-serif font-bold"
+                    value="Promoted Seller Visibility"
+                    readOnly
+                    className="w-full px-3 py-1.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700 font-serif font-bold opacity-75"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] text-neutral-400 mb-1">Time Range</label>
+                    <label className="block text-[10px] text-neutral-400 mb-1">Duration (fixed)</label>
                     <input
                       type="text"
-                      value={plan.timeRange}
-                      onChange={(e) => handlePlanChange(index, 'timeRange', e.target.value)}
-                      placeholder="e.g. 30 Days"
-                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700 font-mono"
+                      value={terms ? `${terms.durationDays} days` : 'Unavailable'}
+                      readOnly
+                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700 font-mono opacity-75"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] text-neutral-400 mb-1">Amount ($ USD)</label>
+                    <label className="block text-[10px] text-neutral-400 mb-1">Paystack amount (NGN, fixed)</label>
                     <input
                       type="number"
-                      value={plan.amount}
-                      onChange={(e) => handlePlanChange(index, 'amount', Number(e.target.value))}
-                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700 font-mono"
+                      value={terms ? terms.amount / 100 : ''}
+                      readOnly
+                      className="w-full px-3 py-1.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700 font-mono opacity-75"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] text-neutral-400 mb-1">Plan Description</label>
-                  <textarea
-                    rows={3}
-                    value={plan.description}
-                    onChange={(e) => handlePlanChange(index, 'description', e.target.value)}
-                    className="w-full p-2.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700"
-                  />
+                <div className="rounded-lg border border-neutral-700/70 bg-neutral-800/40 p-3 text-[10px] leading-relaxed text-neutral-400">
+                  Each active plan includes promoted marketplace discovery, the promoted seller rail, listing/profile badges, 24-hour photo/video stories, and 10 collection slots. Purchased collection slots remain additional.
                 </div>
 
-                <div>
-                  <label className="block text-[10px] text-neutral-400 mb-1">Admin WhatsApp for Comms</label>
-                  <div className="relative">
-                    <Phone className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-neutral-500" />
-                    <input
-                      type="tel"
-                      value={plan.whatsappNumber}
-                      onChange={(e) => handlePlanChange(index, 'whatsappNumber', e.target.value)}
-                      placeholder="+234 800 000 0000"
-                      className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-neutral-800 border border-neutral-700 font-mono"
-                    />
-                  </div>
-                </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
