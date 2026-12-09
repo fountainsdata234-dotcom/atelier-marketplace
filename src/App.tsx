@@ -1285,6 +1285,9 @@ export default function App() {
     setSocialShareOpen(true);
   };
 
+  const hasMobileBottomNav = !currentUser?.isBlocked
+    && (Boolean(currentUser) || ['about', 'contact', 'privacy'].includes(currentView));
+
   return (
     <div data-theme={isDarkMode ? 'dark' : 'light'} className={`min-h-screen relative flex flex-col font-sans transition-colors duration-300 ${
       isDarkMode ? 'bg-[#0c0d10] text-[#f4f4f6]' : 'bg-[#fbf9f5] text-[#16171a]'
@@ -1373,16 +1376,14 @@ export default function App() {
         type="button"
         onClick={scrollToTop}
         aria-label="Back to top"
-        className={`fixed bottom-20 right-4 z-50 inline-flex h-12 w-12 items-center justify-center rounded-full border border-amber-500/40 bg-[#111316]/90 text-amber-300 shadow-[0_20px_40px_rgba(251,146,60,0.35)] backdrop-blur-xl transition-all duration-300 ${showBackToTop ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
+        className={`back-to-top-button fixed bottom-20 right-4 z-50 inline-flex h-12 w-12 items-center justify-center rounded-full border border-amber-500/40 bg-[#111316]/90 text-amber-300 shadow-[0_20px_40px_rgba(251,146,60,0.35)] backdrop-blur-xl transition-all duration-300 ${hasMobileBottomNav ? 'back-to-top-button--with-nav' : ''} ${showBackToTop ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
       >
         <ArrowUp className="h-5 w-5" />
       </button>
-      {currentView !== 'landing' && !currentUser?.isBlocked && <LuminaFloatingShortcut isDarkMode={isDarkMode} onOpen={() => {
-          setSharedSeller(null);
-          setSharedPostId(null);
-          setSelectedPostId(null);
-          navigateToView('assistant');
-        }} />}
+      {currentView !== 'landing' && !currentUser?.isBlocked && <LuminaFloatingShortcut
+        isDarkMode={isDarkMode}
+        onOpen={() => navigateToView('assistant')}
+      />}
 
       {!isOnline && (
         <div className="sticky top-16 z-30 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-xs font-medium text-amber-200" role="status">
@@ -1627,10 +1628,14 @@ export default function App() {
         </Suspense>
       )}
 
-      {!currentUser?.isBlocked && <Footer isDarkMode={isDarkMode} onNavigate={navigateToView} />}
+      {!currentUser?.isBlocked && <Footer
+        isDarkMode={isDarkMode}
+        onNavigate={navigateToView}
+        hasMobileBottomNav={hasMobileBottomNav}
+      />}
 
       <AnimatePresence>
-        {!currentUser?.isBlocked && (currentUser || ['about', 'contact', 'privacy'].includes(currentView)) && (
+        {hasMobileBottomNav && (
           <MobileBottomNav
             key={currentUser ? 'authenticated-mobile-bottom-nav' : 'legal-mobile-bottom-nav'}
             currentUser={currentUser}

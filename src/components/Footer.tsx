@@ -4,14 +4,15 @@ import { MessageSquare } from 'lucide-react';
 interface FooterProps {
   isDarkMode: boolean;
   onNavigate?: (view: string) => void;
+  hasMobileBottomNav?: boolean;
 }
 
-export const Footer: React.FC<FooterProps> = ({ isDarkMode, onNavigate }) => {
+export const Footer: React.FC<FooterProps> = ({ isDarkMode, onNavigate, hasMobileBottomNav = false }) => {
   const mutedText = isDarkMode ? 'text-neutral-400' : 'text-neutral-600';
   const border = isDarkMode ? 'border-neutral-800' : 'border-neutral-200';
 
   return (
-    <footer className={`site-footer mt-8 w-full border-t transition-colors ${border} ${isDarkMode ? 'bg-[#0c0d10]/80 text-neutral-300' : 'bg-[#fbf9f5] text-neutral-700'}`}>
+    <footer className={`site-footer mt-8 w-full border-t transition-colors ${hasMobileBottomNav ? 'site-footer--with-bottom-nav' : ''} ${border} ${isDarkMode ? 'bg-[#0c0d10]/80 text-neutral-300' : 'bg-[#fbf9f5] text-neutral-700'}`}>
       <div className="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-center gap-3 text-center">
           <img src="/logo.png" alt="Fabsattire logo" className="h-9 w-9 shrink-0 rounded-xl object-cover" />

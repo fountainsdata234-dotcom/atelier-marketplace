@@ -878,6 +878,23 @@
     min-height: 2.35rem;
   }
 
+  .landing-control-prev,
+  .landing-control-next {
+    top: auto;
+    bottom: 4.5rem;
+    transform: none;
+  }
+
+  .landing-control-prev:hover,
+  .landing-control-next:hover {
+    transform: translateY(-2px);
+  }
+
+  .landing-control-prev:active,
+  .landing-control-next:active {
+    transform: scale(0.96);
+  }
+
   .landing-control-prev {
     left: 0.45rem;
   }

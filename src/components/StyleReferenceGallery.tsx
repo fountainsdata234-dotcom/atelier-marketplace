@@ -141,7 +141,7 @@ const CountryCallingCodePicker: React.FC<CountryCallingCodePickerProps> = ({
         aria-controls={pickerId}
         title={selectedCountry ? `${selectedCountry.name} (${selectedCountry.dialCode})` : 'Select country'}
         onClick={() => setIsOpen(open => !open)}
-        className={`inline-flex min-h-11 min-w-[6.5rem] max-w-[8rem] items-center justify-center gap-1.5 rounded-xl border px-2 text-sm font-medium disabled:cursor-wait disabled:opacity-60 ${
+        className={`style-reference-country-button inline-flex min-h-11 min-w-[5rem] max-w-[5.5rem] items-center justify-center gap-1 rounded-xl border px-1.5 text-sm font-medium disabled:cursor-wait disabled:opacity-60 sm:min-w-[6.5rem] sm:max-w-[8rem] sm:gap-1.5 sm:px-2 ${
           isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white' : 'border-neutral-300 bg-white text-neutral-900'
         }`}
       >
@@ -338,7 +338,7 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({
         />
       </div>
       <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
-        <div className="flex min-w-0 items-start gap-2">
+        <div className="style-reference-contact-controls flex min-w-0 items-center gap-1.5">
           <CountryCallingCodePicker
             countries={countries}
             countryCode={countryCode}
@@ -389,8 +389,8 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({
                   setActiveSuggestionIndex(-1);
                 }
               }}
-              placeholder="Merchant or local number"
-              className={`min-h-11 w-full rounded-xl border px-3 text-sm outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 ${
+              placeholder="Name/phone"
+              className={`style-reference-contact-input min-h-11 w-full rounded-xl border px-2 text-sm outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 sm:px-3 ${
                 isDarkMode ? 'border-neutral-700 bg-neutral-900 text-white placeholder:text-neutral-500' : 'border-neutral-300 bg-white text-neutral-900 placeholder:text-neutral-500'
               }`}
             />
@@ -464,7 +464,7 @@ const StyleReferenceCard: React.FC<StyleReferenceCardProps> = ({
           type="button"
           disabled={!selectedMerchant && !query.trim()}
           onClick={sendReference}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 text-sm font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+          className="style-reference-share-button inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 text-sm font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Send className="h-4 w-4" />
           Share on WhatsApp

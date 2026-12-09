@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Contrast, Shield, LogOut, Compass, Bookmark, Download, WifiOff, Scissors, Users, Menu, X, RefreshCw, Share2, Info, Mail, House, UserRound, Bell } from 'lucide-react';
+import { Contrast, Shield, LogOut, Compass, Bookmark, Download, WifiOff, Scissors, Users, Menu, X, RefreshCw, Share2, Info, Mail, House, UserRound, Bell, Bot } from 'lucide-react';
 import { User } from '../types';
 
 interface NavbarProps {
@@ -321,6 +321,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button type="button" onClick={() => navigate('marketplace')} className="mobile-nav-item"><Compass className="h-4 w-4" />Marketplace</button>
                   <button type="button" onClick={() => navigate('artisan')} className="mobile-nav-item"><Users className="h-4 w-4" />Artisans</button>
                   <button type="button" onClick={() => navigate('about')} className="mobile-nav-item"><Info className="h-4 w-4" />About us</button>
+                  <button type="button" onClick={() => navigate('assistant')} className="mobile-nav-item"><Bot className="h-4 w-4" />Lumina assistant</button>
                   {currentUser && <button type="button" onClick={() => navigate('collections')} className="mobile-nav-item"><Bookmark className="h-4 w-4" />{isSeller ? 'Collection' : 'Saved'}</button>}
                   {isSeller && <button type="button" onClick={() => navigate('dashboard')} className="mobile-nav-item"><Scissors className="h-4 w-4" />Studio</button>}
                   {(currentUser?.role === 'admin' || currentUser?.isSuperAdmin) && <button type="button" onClick={() => navigate('admin')} className="mobile-nav-item"><Shield className="h-4 w-4" />Admin</button>}

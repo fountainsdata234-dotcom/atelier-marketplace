@@ -68,11 +68,11 @@ export const LegalPage: React.FC<LegalPageProps> = ({ page, isDarkMode, onBack }
         <section className="relative isolate flex min-h-[420px] overflow-hidden rounded-[2rem] border border-amber-500/20 bg-neutral-950 sm:min-h-[500px]">
           <img src="/assets/landing-fashion.jpg" alt="A carefully crafted fashion look" className="absolute inset-0 -z-20 h-full w-full object-cover object-center" />
           <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#100d0b]/95 via-[#100d0b]/75 to-[#100d0b]/20" />
-          <div className="max-w-3xl self-center px-6 py-12 sm:px-12 sm:py-16">
+          <div className="min-w-0 w-full max-w-3xl self-center px-4 py-12 sm:px-12 sm:py-16">
             <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-amber-300/30 bg-black/25 px-4 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-amber-200 backdrop-blur">
               <Sparkles className="h-3.5 w-3.5" /> About Fabs Attire
             </p>
-            <h1 className="max-w-2xl font-serif text-4xl font-semibold leading-[1.05] tracking-tight text-white sm:text-6xl">
+            <h1 className="max-w-2xl font-serif text-[clamp(1.5rem,9vw,2.25rem)] font-semibold leading-[1.05] tracking-tight text-white sm:text-6xl">
               Where Creativity Meets Craftsmanship.
             </h1>
             <p className="mt-5 max-w-xl text-sm leading-7 text-white/80 sm:text-base">
