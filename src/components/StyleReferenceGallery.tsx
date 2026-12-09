@@ -576,8 +576,11 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
   if (!references.length) {
     return (
       <section aria-labelledby="style-reference-heading" className={`rounded-[1.75rem] border p-4 sm:p-6 ${panelClass}`}>
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-500">A little inspiration goes a long way</p>
-        <h2 id="style-reference-heading" className="mt-1 font-serif text-xl font-bold sm:text-2xl">Find a look. Make it yours.</h2>
+        <p className="whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.16em] text-amber-500 sm:text-[10px]">Style inspiration</p>
+        <h2 id="style-reference-heading" className="mt-1 whitespace-nowrap font-serif text-base font-bold sm:text-2xl">Find your look.</h2>
+        <p className={`mt-1 whitespace-nowrap text-[clamp(0.5625rem,2.8vw,0.75rem)] leading-relaxed ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
+          Choose a look. Share it with a maker.
+        </p>
         {isLoading ? (
           <p role="status" className={`mt-3 flex items-center gap-2 text-xs ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
             <LoaderCircle className="h-4 w-4 animate-spin" /> Loading style inspiration…
@@ -595,16 +598,16 @@ export const StyleReferenceGallery: React.FC<StyleReferenceGalleryProps> = ({
   return (
     <>
       <section aria-labelledby="style-reference-heading" className={`overflow-hidden rounded-[1.75rem] border ${panelClass}`}>
-        <div className="flex items-end justify-between gap-4 px-4 py-4 sm:px-6">
+        <div className="flex items-center justify-between gap-2 px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-500">A little inspiration goes a long way</p>
-            <h2 id="style-reference-heading" className="mt-1 font-serif text-xl font-bold sm:text-2xl">Find a look. Make it yours.</h2>
-            <p className={`mt-1 max-w-2xl text-xs leading-relaxed ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
-              Choose a reference, find a tailor or fabric seller, and share the image with your request on WhatsApp.
+            <p className="whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.16em] text-amber-500 sm:text-[10px]">Style inspiration</p>
+            <h2 id="style-reference-heading" className="mt-1 whitespace-nowrap font-serif text-base font-bold sm:text-2xl">Find your look.</h2>
+            <p className={`mt-1 whitespace-nowrap text-[clamp(0.5625rem,2.8vw,0.75rem)] leading-relaxed ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
+              Choose a look. Share it with a maker.
             </p>
           </div>
           {hasMore && (
-            <button type="button" onClick={onOpen} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border border-amber-500/40 px-3 text-xs font-semibold text-amber-500 transition hover:bg-amber-400/10">
+            <button type="button" onClick={onOpen} className="inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/40 px-2.5 text-[10px] font-semibold text-amber-500 transition hover:bg-amber-400/10 sm:px-3 sm:text-xs">
               View all <ChevronRight className="h-4 w-4" />
             </button>
           )}

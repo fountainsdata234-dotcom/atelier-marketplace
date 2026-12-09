@@ -87,7 +87,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ page, isDarkMode, onBack }
 
         <section className={`mt-8 grid overflow-hidden rounded-[1.75rem] border md:grid-cols-[0.9fr_1.1fr] ${isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm'}`}>
           <div className="relative min-h-64 md:min-h-full">
-            <img src="/assets/landing-sewing-machine.jpg" alt="A tailor at work on a sewing machine" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+            <img src="/assets/landing-african-fashion-v2.webp" alt="A fashion look featured on Fabsattire" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
             <span className="absolute bottom-4 left-4 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur">Our story · Made by hand</span>
           </div>
           <div className="p-6 sm:p-9 lg:p-12">

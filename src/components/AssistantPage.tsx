@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Bot, ChevronRight, Eraser, Search, Sparkles, Store, UserRound, UsersRound } from 'lucide-react';
+import { ArrowRight, Bot, ChevronRight, Eraser, Search, Store, UserRound, UsersRound } from 'lucide-react';
 import { ClothPost, User } from '../types';
 import { getHandleSlug } from '../utils/profile';
 import { api } from '../services/api';
+import { LuminaMascot } from './LuminaMascot';
 
 interface AssistantPageProps {
   users: User[];
@@ -295,13 +296,13 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
   return (
     <section className={`mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:py-12 ${isDarkMode ? 'text-neutral-100' : 'text-neutral-900'}`}>
       <div className={`overflow-hidden rounded-[2rem] border shadow-2xl ${isDarkMode ? 'border-amber-500/20 bg-[#121419]/95' : 'border-amber-500/20 bg-white'}`}>
-        <div className="border-b border-amber-500/15 bg-gradient-to-br from-amber-500/15 via-transparent to-transparent p-6 sm:p-8">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-neutral-950 shadow-lg shadow-amber-500/20"><Sparkles className="h-6 w-6" /></div>
-              <div><p className="text-[10px] font-bold uppercase tracking-[0.3em] text-amber-400">Fabsattire assistant</p><h1 className="mt-2 text-2xl font-black sm:text-3xl">Tell me what you need.</h1><p className="mt-2 max-w-xl text-sm leading-relaxed text-neutral-400">A private, device-saved conversation that understands imperfect wording and helps you reach the right artisan.</p></div>
+        <div className="border-b border-amber-500/15 bg-gradient-to-br from-amber-500/15 via-transparent to-transparent p-4 sm:p-8">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-neutral-950 shadow-lg shadow-amber-500/20"><LuminaMascot className="h-8 w-8" /></div>
+              <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[0.22em] text-amber-400 sm:text-[10px]">Lumina</p><h1 className="mt-0.5 whitespace-nowrap text-lg font-black sm:text-2xl">How can I help?</h1></div>
             </div>
-            <button type="button" onClick={clearConversation} className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-700 px-3 py-2 text-xs text-neutral-400 hover:border-amber-500/50 hover:text-amber-300"><Eraser className="h-3.5 w-3.5" /> Clear</button>
+            <button type="button" onClick={clearConversation} aria-label="Clear conversation" title="Clear conversation" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-neutral-400 transition hover:bg-amber-500/10 hover:text-amber-300"><Eraser className="h-4 w-4" /></button>
           </div>
         </div>
         <div className="max-h-[55vh] min-h-[360px] space-y-4 overflow-y-auto p-4 sm:p-8">

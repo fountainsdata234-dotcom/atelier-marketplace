@@ -287,7 +287,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {mobileMenuOpen && (
-          <div className={`absolute right-3 top-[calc(100%-1px)] z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl border p-3 shadow-2xl sm:right-6 lg:right-8 ${
+          <div className={`absolute left-1/2 right-auto top-[calc(100%-1px)] z-50 w-[min(22rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-2xl border p-3 shadow-2xl lg:left-auto lg:right-8 lg:translate-x-0 ${
             isDarkMode ? 'border-neutral-800 bg-[#111317]' : 'border-neutral-200 bg-white'
           }`}>
             <div className="hidden grid-cols-1 gap-2 lg:grid">
