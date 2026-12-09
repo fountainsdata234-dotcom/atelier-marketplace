@@ -251,12 +251,14 @@ export const api = {
   toggleStoryLike: (storyId: string) => request<{ isLiked: boolean; likeCount: number }>(`/api/stories/${encodeURIComponent(storyId)}/like`, { method: 'POST' }),
   initializePaystackPayment: (planId: string) => request<{ authorizationUrl: string; reference: string }>('/api/paystack/initialize', {
     method: 'POST',
+    cache: 'no-store',
     body: JSON.stringify({ planId }),
   }),
   verifyPaystackPayment: (reference: string) => request<{ status: string; isPromoted?: boolean; expiresAt?: string }>(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`),
   getPostSlotUsage: () => request<PostSlotUsage>('/api/post-slots/usage'),
   initializePostSlotPayment: (quantity: number) => request<{ authorizationUrl: string; reference: string }>('/api/post-slots/initialize', {
     method: 'POST',
+    cache: 'no-store',
     body: JSON.stringify({ quantity }),
   }),
   verifyPostSlotPayment: (reference: string) => request<{ status: string; purchasedSlots?: number; quantity?: number }>(`/api/post-slots/verify?reference=${encodeURIComponent(reference)}`),
@@ -350,7 +352,10 @@ export const api = {
     );
   },
   deleteMarketplaceStyleReference: (referenceId: string) => request<void>(`/api/admin/style-references/${encodeURIComponent(referenceId)}`, { method: 'DELETE' }),
-  initializeCollectionSlotPayment: () => request<{ authorizationUrl: string; reference: string }>('/api/collection-slots/initialize', { method: 'POST' }),
+  initializeCollectionSlotPayment: () => request<{ authorizationUrl: string; reference: string }>('/api/collection-slots/initialize', {
+    method: 'POST',
+    cache: 'no-store',
+  }),
   verifyCollectionSlotPayment: (reference: string) => request<{ purchasedSlots: number }>(`/api/collection-slots/verify?reference=${encodeURIComponent(reference)}`),
   getPromoPlans: () => request<AdminPromoPlan[]>('/api/promo-plans'),
   refreshPromoPlans: () => {

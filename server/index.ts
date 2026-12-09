@@ -3077,6 +3077,7 @@ app.get('/api/promo-plans', async (_req, res) => {
 });
 
 app.post('/api/paystack/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
   if (!secret) {
     res.status(503).json({ error: 'Online payments are temporarily unavailable.' });
@@ -3244,6 +3245,7 @@ app.get('/api/post-slots/usage', requireAuth, async (req: AuthenticatedRequest, 
 });
 
 app.post('/api/post-slots/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
   const supabase = paystackSupabase();
   const quantity = req.body?.quantity;
@@ -3420,6 +3422,7 @@ async function activateCollectionSlot(reference: string, providerData: Record<st
 }
 
 app.post('/api/collection-slots/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
   const supabase = paystackSupabase();
   if (!secret || !supabase) {
