@@ -4,8 +4,9 @@ import { getAuthToken, isSupabaseAuthReady } from './auth';
 import { uploadFormDataWithProgress } from './mediaUpload';
 import { customerMessageForHttpError, customerMessageForNetworkError, safeCustomerErrorMessage } from '../utils/customerMessages';
 import { MAX_IMAGE_UPLOAD_BYTES, getStoryUploadMimeType, getStoryUploadSizeError, getStoryUploadTypeError } from '../utils/mediaLimits';
+import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 
-const API_URL = import.meta.env.VITE_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:8787' : window.location.origin);
+const API_URL = resolveApiBaseUrl(window.location.hostname, window.location.origin, import.meta.env.VITE_API_URL);
 const PUBLIC_READ_CACHE_TTL_MS = 60_000;
 const API_REQUEST_TIMEOUT_MS = 20_000;
 const AI_REQUEST_TIMEOUT_MS = 90_000;

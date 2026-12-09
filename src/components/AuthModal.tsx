@@ -542,12 +542,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm">
+    <div className="auth-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        className={`mobile-panel relative my-2 w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl border shadow-2xl p-4 sm:p-6 md:p-8 transition-colors sm:rounded-3xl ${
+        className={`auth-modal-panel mobile-panel relative my-2 w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl border shadow-2xl p-4 sm:p-6 md:p-8 transition-colors sm:rounded-3xl ${
           isDarkMode
             ? 'bg-[#121316] border-neutral-800 text-neutral-100'
             : 'bg-white border-neutral-200 text-neutral-900'
