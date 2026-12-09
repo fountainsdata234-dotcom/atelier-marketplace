@@ -7,7 +7,7 @@ interface LandingPageProps {
   onOpenAuth: (defaultRole: UserRole) => void;
   onNavigate: (view: string) => void;
   isDarkMode: boolean;
-  promotedTailors: User[];
+  promotedMerchants: User[];
   onSelectSeller: (seller: User) => void;
 }
 
@@ -87,7 +87,7 @@ const offerings = [
   },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate, isDarkMode, promotedTailors, onSelectSeller }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate, isDarkMode, promotedMerchants, onSelectSeller }) => {
   const slides = baseSlides;
   const [activeSlide, setActiveSlide] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
@@ -287,33 +287,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onNavigate
         </div>
       </section>
 
-      {promotedTailors.length > 0 && (
-        <section className="landing-featured" aria-labelledby="featured-tailors-heading">
+      {promotedMerchants.length > 0 && (
+        <section className="landing-featured" aria-labelledby="featured-merchants-heading">
           <div className="landing-featured-heading">
             <div>
               <p className="landing-featured-eyebrow">Good work, worth discovering</p>
-              <h2 id="featured-tailors-heading">Meet the makers</h2>
+              <h2 id="featured-merchants-heading">Featured merchants</h2>
             </div>
             <span>Swipe to explore <ArrowRight aria-hidden="true" size={14} /></span>
           </div>
           <div className="landing-featured-list">
-            {promotedTailors.map((tailor) => {
-              const image = tailor.avatarUrl;
+            {promotedMerchants.map((merchant) => {
+              const image = merchant.avatarUrl;
               return (
                 <button
-                  key={tailor.id}
+                  key={merchant.id}
                   type="button"
-                  onClick={() => onSelectSeller(tailor)}
+                  onClick={() => onSelectSeller(merchant)}
                   className="landing-tailor-card"
                 >
                   <div className="landing-tailor-image">
-                    {image ? <img src={image} alt={`${tailor.shopName || tailor.name} promotion`} loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /> : <div className="landing-tailor-placeholder" />}
-                    <span>Featured studio</span>
+                    {image ? <img src={image} alt={`${merchant.shopName || merchant.name} promotion`} loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /> : <div className="landing-tailor-placeholder" />}
+                    <span>Promoted seller</span>
                   </div>
                   <div className="landing-tailor-details">
-                    <h3>{tailor.shopName || tailor.name}</h3>
-                    <p>{tailor.bio || 'Bespoke designer and fashion specialist'}</p>
-                    <span>{tailor.location?.city || tailor.location?.state || 'Independent studio'}</span>
+                    <h3>{merchant.shopName || merchant.name}</h3>
+                    <p>{merchant.bio || 'Independent fashion merchant'}</p>
+                    <span>{merchant.location?.city || merchant.location?.state || 'Independent studio'}</span>
                   </div>
                 </button>
               );

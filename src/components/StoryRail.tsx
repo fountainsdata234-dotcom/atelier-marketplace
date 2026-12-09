@@ -130,7 +130,7 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
   }, [stories, currentUser?.id, currentUser?.role]);
 
   const canAddStory = currentUser?.role === 'admin'
-    || (currentUser?.role === 'tailor'
+    || ((currentUser?.role === 'tailor' || currentUser?.role === 'fabric_seller')
       && currentUser.isPromoted
       && (!currentUser.promotionExpiresAt || new Date(currentUser.promotionExpiresAt).getTime() > Date.now()));
   const activeIndex = activeTailorId ? groupedStories.findIndex(([tailorId]) => tailorId === activeTailorId) : -1;
@@ -263,7 +263,7 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
   return (
     <>
       {(currentUser?.role === 'tailor' || currentUser?.role === 'fabric_seller' || currentUser?.role === 'admin' || groupedStories.length > 0) && (
-      <section aria-label="Tailor stories" className={`overflow-hidden rounded-2xl border px-3 pb-3 pt-2.5 sm:px-4 ${isDarkMode ? 'border-amber-400/15 bg-[#111214]' : 'border-amber-200 bg-white shadow-sm'}`}>
+      <section aria-label="Merchant stories" className={`overflow-hidden rounded-2xl border px-3 pb-3 pt-2.5 sm:px-4 ${isDarkMode ? 'border-amber-400/15 bg-[#111214]' : 'border-amber-200 bg-white shadow-sm'}`}>
         <div className="mb-3 flex items-center justify-between gap-3 px-1">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-amber-300 via-orange-400 to-amber-600 text-neutral-950 shadow-[0_6px_18px_rgba(245,158,11,.28)]"><Play className="h-4 w-4 fill-current" /></span>
@@ -428,24 +428,24 @@ export function PromotedTailorRail({ users, isDarkMode, onSelectSeller }: {
   isDarkMode: boolean;
   onSelectSeller: (user: User) => void;
 }) {
-  const promotedTailors = users.filter(user =>
-    user.role === 'tailor'
+  const promotedSellers = users.filter(user =>
+    (user.role === 'tailor' || user.role === 'fabric_seller')
     && !user.isBlocked
     && user.isPromoted
     && (!user.promotionExpiresAt || new Date(user.promotionExpiresAt).getTime() > Date.now()),
   );
-  if (!promotedTailors.length) return null;
+  if (!promotedSellers.length) return null;
 
   return (
-    <section aria-label="Promoted tailors" className={`marketplace-feed-insert col-span-full rounded-2xl border px-3 py-3 ${isDarkMode ? 'border-amber-500/20 bg-[#121316]/90' : 'border-amber-200 bg-white shadow-sm'}`}>
+    <section aria-label="Promoted merchants" className={`marketplace-feed-insert col-span-full rounded-2xl border px-3 py-3 ${isDarkMode ? 'border-amber-500/20 bg-[#121316]/90' : 'border-amber-200 bg-white shadow-sm'}`}>
       <div className="mb-3 flex items-center justify-between px-1">
         <div>
           <p className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-500">Featured ateliers</p>
-          <h2 className="text-sm font-serif font-bold">Promoted Tailors</h2>
+          <h2 className="text-sm font-serif font-bold">Promoted Merchants</h2>
         </div>
       </div>
       <div className="flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none]">
-        {promotedTailors.map(tailor => (
+        {promotedSellers.map(tailor => (
           <button key={tailor.id} type="button" onClick={() => onSelectSeller(tailor)} className="flex min-w-[76px] flex-col items-center gap-1.5">
             <span className="rounded-full bg-gradient-to-tr from-amber-300 via-orange-500 to-yellow-200 p-[2px] shadow-[0_8px_20px_rgba(245,158,11,.18)]">
               <span className="block rounded-full border-2 border-neutral-950 bg-neutral-900 p-[2px]">

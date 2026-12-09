@@ -8,6 +8,12 @@ import { api } from '../services/api';
 import { getProfileInitials, getRoleLabel } from '../utils/profile';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
 import { LISTING_TAG_OPTIONS, normalizeListingTags, toggleListingTag } from '../utils/listingTags';
+import {
+  MAX_POST_SLOTS_PER_PURCHASE,
+  POST_SLOT_PRICE_KOBO,
+  PROMOTION_PLANS,
+  type PostSlotUsage,
+} from '../utils/monetization';
 import { PostImage } from './PostImage';
 
 interface TailorDashboardProps {
@@ -19,6 +25,18 @@ interface TailorDashboardProps {
   onOpenImage: (src: string, alt: string) => void;
   isDarkMode: boolean;
 }
+
+const clearPaymentReferenceFromUrl = () => {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('reference');
+  url.searchParams.delete('trxref');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+};
+const PROMOTION_PLAN_KEY_BY_ID: Record<string, keyof typeof PROMOTION_PLANS> = {
+  'promo-1': 'starter',
+  'promo-2': 'professional',
+  'promo-3': 'premium',
+};
 
 export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   currentUser,
@@ -42,30 +60,22 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   );
   const [targetingStatus, setTargetingStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
+  const [paymentStatusType, setPaymentStatusType] = useState<'info' | 'success' | 'error'>('info');
   const [paymentLoadingPlan, setPaymentLoadingPlan] = useState('');
 
-  React.useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const reference = params.get('reference') || params.get('trxref');
-    if (!window.location.pathname.startsWith('/premium/verify') || !reference) return;
-    setPaymentStatus('Verifying your payment...');
-    api.verifyPaystackPayment(reference)
-      .then(result => {
-        setPaymentStatus(result.status === 'successful' ? 'Payment successful. Your promotion is active.' : 'Payment is still processing. Please check again shortly.');
-      })
-      .catch(() => setPaymentStatus('Payment verification is not complete yet. Please check your payment history.'));
-  }, []);
-
   const startPaystackPayment = async (planId: string) => {
-    const planKey = { 'promo-1': 'starter', 'promo-2': 'professional', 'promo-3': 'premium' }[planId] || '';
+    const planKey = PROMOTION_PLAN_KEY_BY_ID[planId] || '';
     if (!planKey) return;
     setPaymentLoadingPlan(planId);
     setPaymentStatus('');
+    setPaymentStatusType('info');
+    setPromotionVerificationReference('');
     try {
       const result = await api.initializePaystackPayment(planKey);
       window.location.assign(result.authorizationUrl);
     } catch (error) {
       setPaymentStatus(safeCustomerErrorMessage(error, 'Payment could not be started. Please try again.'));
+      setPaymentStatusType('error');
     } finally {
       setPaymentLoadingPlan('');
     }
@@ -135,9 +145,138 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   const [warningAckError, setWarningAckError] = useState('');
   const [isAcknowledgingWarning, setIsAcknowledgingWarning] = useState(false);
   const [activeStudioTab, setActiveStudioTab] = useState<'overview' | 'posts' | 'plans'>(initialStudioTab || 'overview');
+  const [postSlotUsage, setPostSlotUsage] = useState<PostSlotUsage | null>(null);
+  const [postSlotUsageLoading, setPostSlotUsageLoading] = useState(true);
+  const [postSlotUsageError, setPostSlotUsageError] = useState('');
+  const [postSlotQuantityInput, setPostSlotQuantityInput] = useState('1');
+  const [postSlotPurchaseLoading, setPostSlotPurchaseLoading] = useState(false);
+  const [postSlotPaymentStatus, setPostSlotPaymentStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const [postSlotPurchaseSuccess, setPostSlotPurchaseSuccess] = useState<number | null>(null);
+  const [postSlotVerificationReference, setPostSlotVerificationReference] = useState('');
+  const [postSlotVerificationLoading, setPostSlotVerificationLoading] = useState(false);
+  const [promotionVerificationReference, setPromotionVerificationReference] = useState('');
+  const [promotionVerificationLoading, setPromotionVerificationLoading] = useState(false);
+
+  const refreshPostSlotUsage = React.useCallback(async () => {
+    setPostSlotUsageLoading(true);
+    try {
+      setPostSlotUsage(await api.getPostSlotUsage());
+      setPostSlotUsageError('');
+    } catch (error) {
+      setPostSlotUsageError(safeCustomerErrorMessage(error, 'Post slot usage could not be refreshed.'));
+    } finally {
+      setPostSlotUsageLoading(false);
+    }
+  }, [currentUser.id]);
+
+  const verifyPostSlotPayment = React.useCallback(async (reference: string) => {
+    setPostSlotVerificationReference(reference);
+    setPostSlotVerificationLoading(true);
+    setPostSlotPaymentStatus({ type: 'info', message: 'Verifying your post slot payment…' });
+    try {
+      const result = await api.verifyPostSlotPayment(reference);
+      if (result.status !== 'successful') {
+        setPostSlotPaymentStatus({ type: 'info', message: 'Payment is still processing. Check again in a moment.' });
+        return;
+      }
+      const quantity = Number(result.quantity);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_POST_SLOTS_PER_PURCHASE) {
+        throw new Error('The confirmed post slot quantity was invalid. Contact support before retrying payment.');
+      }
+      setPostSlotPurchaseSuccess(quantity);
+      setPostSlotPaymentStatus({ type: 'success', message: `${quantity} post slot${quantity === 1 ? '' : 's'} added to your account.` });
+      setPostSlotVerificationReference('');
+      clearPaymentReferenceFromUrl();
+      await refreshPostSlotUsage();
+    } catch (error) {
+      setPostSlotPaymentStatus({
+        type: 'error',
+        message: safeCustomerErrorMessage(error, 'Payment verification is not complete yet. Please check again.'),
+      });
+    } finally {
+      setPostSlotVerificationLoading(false);
+    }
+  }, [refreshPostSlotUsage]);
+
+  const verifyPromotionPayment = React.useCallback(async (reference: string) => {
+    setPromotionVerificationReference(reference);
+    setPromotionVerificationLoading(true);
+    setPaymentStatus('Verifying your promotion payment…');
+    setPaymentStatusType('info');
+    try {
+      const result = await api.verifyPaystackPayment(reference);
+      if (result.status !== 'successful') {
+        setPaymentStatus('Payment is still processing. Check again in a moment.');
+        setPaymentStatusType('info');
+        return;
+      }
+      setPromotionVerificationReference('');
+      const isPromotionActive = result.isPromoted === true;
+      setPaymentStatus(isPromotionActive
+        ? 'Payment successful. Your promotion benefits are active.'
+        : 'Payment confirmed, but this promotion has expired. Purchase another plan to activate promotion benefits.');
+      setPaymentStatusType(isPromotionActive ? 'success' : 'info');
+      const updatedUser = storageService.updateUser(currentUser.id, {
+        isPromoted: isPromotionActive,
+        promotionExpiresAt: result.expiresAt,
+      }) || { ...currentUser, isPromoted: isPromotionActive, promotionExpiresAt: result.expiresAt };
+      window.dispatchEvent(new CustomEvent('atelier_auth_changed', { detail: updatedUser }));
+      clearPaymentReferenceFromUrl();
+    } catch (error) {
+      setPaymentStatus(safeCustomerErrorMessage(error, 'Payment verification is not complete yet. Please check again.'));
+      setPaymentStatusType('error');
+    } finally {
+      setPromotionVerificationLoading(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    void refreshPostSlotUsage();
+  }, [refreshPostSlotUsage]);
+
   useEffect(() => {
     if (initialStudioTab) setActiveStudioTab(initialStudioTab);
   }, [initialStudioTab]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get('reference') || params.get('trxref');
+    if (!reference) {
+      if (params.get('tab') === 'posts') setActiveStudioTab('posts');
+      return;
+    }
+    if (reference.startsWith('FABS-POST-SLOT-')) {
+      setActiveStudioTab('posts');
+      void verifyPostSlotPayment(reference);
+      return;
+    }
+    if (window.location.pathname.startsWith('/premium/verify')) {
+      setActiveStudioTab('plans');
+      void verifyPromotionPayment(reference);
+    }
+  }, [verifyPostSlotPayment, verifyPromotionPayment]);
+
+  const startPostSlotPayment = async () => {
+    const quantity = /^\d+$/.test(postSlotQuantityInput) ? Number(postSlotQuantityInput) : NaN;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_POST_SLOTS_PER_PURCHASE) {
+      setPostSlotPaymentStatus({ type: 'error', message: `Choose between 1 and ${MAX_POST_SLOTS_PER_PURCHASE} post slots.` });
+      return;
+    }
+    setPostSlotPurchaseLoading(true);
+    setPostSlotPurchaseSuccess(null);
+    setPostSlotPaymentStatus(null);
+    try {
+      const result = await api.initializePostSlotPayment(quantity);
+      window.location.assign(result.authorizationUrl);
+    } catch (error) {
+      setPostSlotPaymentStatus({
+        type: 'error',
+        message: safeCustomerErrorMessage(error, 'Post slot checkout could not be started. Please try again.'),
+      });
+    } finally {
+      setPostSlotPurchaseLoading(false);
+    }
+  };
   const resetPostForm = () => {
     imageAssets.forEach(asset => {
       void api.discardListingImage(asset).catch(error => {
@@ -186,6 +325,15 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
     || Boolean(listingsLoadError)
     || myPosts.some(post => post.viewCount7d === null);
   const followerCount = Array.isArray(currentUser.followers) ? currentUser.followers.length : 0;
+  const parsedPostSlotQuantity = /^\d+$/.test(postSlotQuantityInput) ? Number(postSlotQuantityInput) : null;
+  const validPostSlotQuantity = parsedPostSlotQuantity !== null
+    && parsedPostSlotQuantity >= 1
+    && parsedPostSlotQuantity <= MAX_POST_SLOTS_PER_PURCHASE;
+  const selectedPostSlotQuantity = validPostSlotQuantity && parsedPostSlotQuantity !== null ? parsedPostSlotQuantity : 0;
+  const postSlotPurchaseTotal = selectedPostSlotQuantity * POST_SLOT_PRICE_KOBO;
+  const postSlotUsagePercent = postSlotUsage && postSlotUsage.limit > 0
+    ? Math.min(100, (postSlotUsage.used / postSlotUsage.limit) * 100)
+    : 0;
 
   React.useEffect(() => {
     let active = true;
@@ -266,6 +414,10 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   // Handle file upload through Image Link Program
   const processImageUpload = async (files: File[]) => {
     if (!files.length) return;
+    if (!editingListingId && postSlotUsage && postSlotUsage.remaining === 0) {
+      setPostStatus({ type: 'error', message: 'You have used all available post slots. Buy more slots before creating a listing.' });
+      return;
+    }
 
     setIsProcessingImage(true);
     setImageUploadProgress(0);
@@ -317,6 +469,11 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
         type: 'error',
         message: 'Your account has been restricted by an administrator. Posting is disabled.'
       });
+      return;
+    }
+
+    if (!editingListingId && postSlotUsage && postSlotUsage.remaining === 0) {
+      setPostStatus({ type: 'error', message: 'You have used all available post slots. Buy more slots before creating a listing.' });
       return;
     }
 
@@ -415,8 +572,11 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
       } as ClothPost;
       storageService.savePosts([normalizedPost, ...cachedPosts.filter(item => item.id !== createdPost.id)]);
       setSellerListings(current => [normalizedPost, ...current.filter(item => item.id !== normalizedPost.id)]);
+      void refreshPostSlotUsage();
     } catch (error) {
-      setPostStatus({ type: 'error', message: safeCustomerErrorMessage(error, "We couldn't publish this listing. Please try again.") });
+      const message = safeCustomerErrorMessage(error, "We couldn't publish this listing. Please try again.");
+      setPostStatus({ type: 'error', message });
+      if (/post slots/i.test(message)) void refreshPostSlotUsage();
       return;
     }
 
@@ -437,6 +597,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
       await api.deletePost(postId);
       setSellerListings(current => current.filter(post => post.id !== postId));
       setPostStatus({ type: 'success', message: 'Post removed from the marketplace.' });
+      void refreshPostSlotUsage();
     } catch (error) {
       if (cachedPosts.some(post => post.id === postId)) storageService.savePosts(cachedPosts);
       setPostStatus({ type: 'error', message: safeCustomerErrorMessage(error, "We couldn't delete this listing. Please try again.") });
@@ -750,6 +911,159 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
 
         {activeStudioTab === 'posts' && (
           <div className="space-y-6 pt-4">
+            <section className={`grid gap-6 rounded-3xl border p-5 sm:p-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] ${isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm'}`}>
+              <div className="flex items-center gap-5">
+                <div className="relative grid h-32 w-32 shrink-0 place-items-center" role="img" aria-label={postSlotUsage ? `${postSlotUsage.used} of ${postSlotUsage.limit} post slots used` : 'Post slot usage loading'}>
+                  <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+                    <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" strokeWidth="9" className={isDarkMode ? 'text-neutral-800' : 'text-neutral-200'} />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="42"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="9"
+                      strokeLinecap="round"
+                      strokeDasharray={2 * Math.PI * 42}
+                      strokeDashoffset={2 * Math.PI * 42 * (1 - postSlotUsagePercent / 100)}
+                      className="text-amber-400 transition-[stroke-dashoffset] duration-700 ease-out"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="text-2xl font-black tabular-nums">{postSlotUsageLoading ? '…' : postSlotUsage?.used ?? '—'}</span>
+                    <span className="text-[9px] uppercase tracking-[0.16em] text-neutral-500">used</span>
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400">Post slot meter</p>
+                  <h3 className="mt-1 font-serif text-xl font-bold">Your listing capacity</h3>
+                  {postSlotUsage ? (
+                    <>
+                      <p className="mt-2 text-sm text-neutral-400">
+                        <strong className="text-emerald-300">{postSlotUsage.remaining}</strong> remaining of {postSlotUsage.limit} total slots
+                      </p>
+                      <p className="mt-1 text-[11px] text-neutral-500">
+                        {postSlotUsage.freeSlots} free slots · {postSlotUsage.purchasedSlots} purchased
+                      </p>
+                      {postSlotUsage.remaining === 0 && <p className="mt-2 text-[11px] font-semibold text-amber-300">All slots are used. Buy more to publish another listing.</p>}
+                    </>
+                  ) : (
+                    <p className="mt-2 text-xs text-neutral-400">{postSlotUsageLoading ? 'Loading your accurate slot balance…' : postSlotUsageError}</p>
+                  )}
+                  {postSlotUsageError && postSlotUsage && <p role="status" className="mt-1 text-[10px] text-amber-300">{postSlotUsageError}</p>}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-neutral-800 bg-neutral-950/30 p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-serif text-lg font-bold">Add post slots</h3>
+                    <p className="mt-1 text-xs text-neutral-400">Buy any time. ₦50 per slot; up to {MAX_POST_SLOTS_PER_PURCHASE} per checkout.</p>
+                  </div>
+                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-300">Paystack · NGN</span>
+                </div>
+                <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_112px] sm:items-end">
+                  <label className="block text-xs font-semibold text-neutral-300">
+                    Slide to choose slots
+                    <input
+                      type="range"
+                      min="1"
+                      max={MAX_POST_SLOTS_PER_PURCHASE}
+                      step="1"
+                      value={Math.min(MAX_POST_SLOTS_PER_PURCHASE, Math.max(1, parsedPostSlotQuantity || 1))}
+                      onChange={event => setPostSlotQuantityInput(event.target.value)}
+                      aria-label="Number of post slots to purchase"
+                      className="mt-3 w-full accent-amber-400"
+                    />
+                    <span className="mt-1 flex justify-between text-[10px] font-normal text-neutral-500"><span>1 slot</span><span>{MAX_POST_SLOTS_PER_PURCHASE} slots</span></span>
+                  </label>
+                  <label className="block text-xs font-semibold text-neutral-300">
+                    Or enter quantity
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max={MAX_POST_SLOTS_PER_PURCHASE}
+                      step="1"
+                      value={postSlotQuantityInput}
+                      onChange={event => setPostSlotQuantityInput(event.target.value)}
+                      onBlur={() => {
+                        if (!validPostSlotQuantity) setPostSlotQuantityInput('1');
+                      }}
+                      aria-label="Post slots to purchase"
+                      className="mt-2 w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2.5 text-center text-base font-bold tabular-nums outline-none focus:border-amber-400"
+                    />
+                  </label>
+                </div>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-800 pt-4">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.15em] text-neutral-500">Total</p>
+                    <p className="mt-0.5 text-2xl font-black tabular-nums text-amber-300">₦{(postSlotPurchaseTotal / 100).toLocaleString('en-NG')}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void startPostSlotPayment()}
+                    disabled={!validPostSlotQuantity || postSlotPurchaseLoading || postSlotVerificationLoading}
+                    className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-5 py-3 text-xs font-black text-neutral-950 shadow-[0_8px_24px_rgba(245,158,11,.16)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {postSlotPurchaseLoading ? 'Opening secure checkout…' : `Buy ${selectedPostSlotQuantity || 0} slot${selectedPostSlotQuantity === 1 ? '' : 's'}`}
+                  </button>
+                </div>
+                <AnimatePresence>
+                  {postSlotPurchaseSuccess !== null && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-emerald-200"
+                    >
+                      <motion.span
+                        initial={{ scale: 0.4, rotate: -30 }}
+                        animate={{ scale: [0.4, 1.15, 1], rotate: 0 }}
+                        transition={{ duration: 0.45 }}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-emerald-400/15"
+                      >
+                        <CheckCircle className="h-5 w-5" />
+                      </motion.span>
+                      <div>
+                        <p className="text-xs font-black">Purchase complete</p>
+                        <p className="mt-0.5 text-[11px]">{postSlotPurchaseSuccess} new slot{postSlotPurchaseSuccess === 1 ? '' : 's'} are ready to use.</p>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence>
+                  {postSlotPaymentStatus && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      role={postSlotPaymentStatus.type === 'error' ? 'alert' : 'status'}
+                      className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs ${
+                        postSlotPaymentStatus.type === 'success'
+                          ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+                          : postSlotPaymentStatus.type === 'error'
+                            ? 'border-red-400/30 bg-red-400/10 text-red-200'
+                            : 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+                      }`}
+                    >
+                      <span>{postSlotPaymentStatus.message}</span>
+                      {postSlotVerificationReference && (
+                        <button
+                          type="button"
+                          onClick={() => void verifyPostSlotPayment(postSlotVerificationReference)}
+                          disabled={postSlotVerificationLoading}
+                          className="shrink-0 rounded-lg border border-current/30 px-2.5 py-1.5 font-bold disabled:opacity-50"
+                        >
+                          {postSlotVerificationLoading ? 'Checking…' : 'Check payment again'}
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </section>
+
             <section className={`-mx-8 border-y px-4 py-5 transition-colors sm:mx-0 sm:rounded-3xl sm:border sm:p-6 ${isDarkMode ? 'bg-[#121316] border-neutral-800' : 'bg-white border-neutral-200 shadow-sm'}`}>
               <div className="mb-5 flex items-center justify-between gap-3 border-b border-neutral-800/80 pb-4">
                 <div className="flex min-w-0 items-center gap-3">
@@ -913,41 +1227,69 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
             )}
 
             <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-              {promoPlans.map(plan => (
-                <div key={plan.id} className={`flex flex-col justify-between overflow-hidden rounded-2xl border p-6 transition-all ${isDarkMode ? 'border-neutral-800 bg-[#121316] hover:border-amber-500/50 shadow-md' : 'border-neutral-200 bg-white shadow-sm hover:border-amber-500/50'}`}>
-                  <div>
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                      <span className="rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white" style={{ backgroundColor: plan.accentColor || '#d97706' }}>{plan.badgeLabel}</span>
-                      <span className="flex items-center gap-1 text-xs text-neutral-400 font-mono"><Clock className="h-3 w-3 text-amber-500" />{plan.timeRange}</span>
+              {promoPlans.map(plan => {
+                const planKey = PROMOTION_PLAN_KEY_BY_ID[plan.id];
+                const terms = planKey ? PROMOTION_PLANS[planKey] : null;
+                return (
+                  <div key={plan.id} className={`flex flex-col justify-between overflow-hidden rounded-2xl border p-6 transition-all ${isDarkMode ? 'border-neutral-800 bg-[#121316] hover:border-amber-500/50 shadow-md' : 'border-neutral-200 bg-white shadow-sm hover:border-amber-500/50'}`}>
+                    <div>
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <span className="rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white" style={{ backgroundColor: plan.accentColor || '#d97706' }}>{plan.badgeLabel}</span>
+                        <span className="flex items-center gap-1 text-xs text-neutral-400 font-mono"><Clock className="h-3 w-3 text-amber-500" />{terms ? `${terms.durationDays} days` : 'Unavailable'}</span>
+                      </div>
+                      <h3 className="mb-2 text-xl font-serif font-bold">Promoted Seller Visibility</h3>
+                      <ul className={`mb-4 space-y-2 text-xs leading-relaxed ${isDarkMode ? 'text-neutral-300' : 'text-neutral-600'}`}>
+                        <li>• Your listings receive more frequent marketplace discovery.</li>
+                        <li>• Your merchant profile appears in the promoted-sellers rail.</li>
+                        <li>• A “Promoted” badge appears on your listings and profile.</li>
+                        <li>• Share 24-hour photo and video stories.</li>
+                        <li>• Get 10 collection slots, plus any slots you purchase.</li>
+                      </ul>
                     </div>
-                    <h3 className="mb-2 text-xl font-serif font-bold">Promoted Tailor Visibility</h3>
-                    <ul className={`mb-4 space-y-2 text-xs leading-relaxed ${isDarkMode ? 'text-neutral-300' : 'text-neutral-600'}`}>
-                      <li>• Promoted listings appear more frequently in marketplace discovery.</li>
-                      <li>• Your atelier portrait appears in the promoted-tailors rail on the marketplace.</li>
-                      <li>• A “Promoted” badge on your listings and tailor profile.</li>
-                      <li>• Access to share 24-hour photo and video stories.</li>
-                      <li>• Up to 10 collection slots, plus any slots you purchase.</li>
-                    </ul>
-                  </div>
 
-                  <div className="border-t border-neutral-800/80 pt-4">
+                    <div className="border-t border-neutral-800/80 pt-4">
+                      <button
+                        type="button"
+                        onClick={() => void startPaystackPayment(plan.id)}
+                        disabled={Boolean(paymentLoadingPlan) || !terms}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {paymentLoadingPlan === plan.id ? 'Opening secure checkout…' : terms ? `Pay securely — ₦${(terms.amount / 100).toLocaleString('en-NG')}` : 'Unavailable'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <AnimatePresence>
+              {paymentStatus && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  role={paymentStatusType === 'error' ? 'alert' : 'status'}
+                  className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+                    paymentStatusType === 'success'
+                      ? isDarkMode ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : paymentStatusType === 'error'
+                        ? isDarkMode ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-red-300 bg-red-50 text-red-800'
+                        : isDarkMode ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-800'
+                  }`}
+                >
+                  <span>{paymentStatus}</span>
+                  {promotionVerificationReference && (
                     <button
                       type="button"
-                      onClick={() => startPaystackPayment(plan.id)}
-                      disabled={Boolean(paymentLoadingPlan)}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
+                      onClick={() => void verifyPromotionPayment(promotionVerificationReference)}
+                      disabled={promotionVerificationLoading}
+                      className="rounded-lg border border-current/30 px-3 py-2 text-xs font-bold disabled:opacity-50"
                     >
-                      {paymentLoadingPlan === plan.id ? 'Opening secure checkout...' : `Pay securely — ₦${plan.id === 'promo-1' ? '5,000' : plan.id === 'promo-2' ? '25,000' : '50,000'}`}
+                      {promotionVerificationLoading ? 'Checking…' : 'Check payment again'}
                     </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {paymentStatus && (
-              <div className={`mt-4 rounded-xl border px-4 py-3 text-sm ${isDarkMode ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-emerald-300 bg-emerald-50 text-emerald-800'}`}>
-                {paymentStatus}
-              </div>
-            )}
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
             {currentUser.isPromoted && (
               <div className={`mt-6 rounded-2xl border p-5 ${isDarkMode ? 'border-amber-500/25 bg-amber-500/[0.05]' : 'border-amber-300 bg-amber-50'}`}>
                 <h3 className="font-serif text-xl font-bold">Promotion targeting</h3>
