@@ -102,6 +102,20 @@ export function applyShareMetadata(html: string, metadata: ShareMetadata, canoni
 }
 
 export function getShareMetadataRequest(requestUrl: URL): { apiPath: string; canonicalUrl: string } | null {
+  const profileMatch = requestUrl.pathname.match(/^\/@([^/]+)$/i);
+  if (profileMatch) {
+    let handle: string;
+    try {
+      handle = decodeURIComponent(profileMatch[1]);
+    } catch {
+      return null;
+    }
+    return {
+      apiPath: `/api/public/share/profiles/${encodeURIComponent(handle)}`,
+      canonicalUrl: `${requestUrl.origin}${requestUrl.pathname}`,
+    };
+  }
+
   const postMatch = requestUrl.pathname.match(/^\/@[^/]+\/post\/([^/]+)$/i);
   if (postMatch) {
     let postId: string;
@@ -143,7 +157,7 @@ async function getShareMetadata(
     const metadataUrl = new URL(shareRequest.apiPath, SHARE_METADATA_API_ORIGIN);
     const response = await fetch(metadataUrl, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(12_000),
     });
     if (!response.ok) {
       if (response.status >= 500) console.error('Share metadata service returned an error.', response.status);
@@ -196,9 +210,11 @@ export default async function middleware(request: Request) {
 
   const requestUrl = new URL(request.url);
   const isPostShareRoute = /^\/@[^/]+\/post\/[^/]+$/i.test(requestUrl.pathname);
+  const isProfileShareRoute = /^\/@[^/]+$/i.test(requestUrl.pathname);
   const isStyleReferenceShareRoute = /^\/inspiration\/[0-9a-f-]{36}$/i.test(requestUrl.pathname)
     || (requestUrl.pathname === '/marketplace' && requestUrl.searchParams.has('inspiration'));
-  if (!accept.includes('text/html') && !isPostShareRoute && !isStyleReferenceShareRoute) {
+  const isKnownShareRoute = isProfileShareRoute || isPostShareRoute || isStyleReferenceShareRoute;
+  if (!accept.includes('text/html') && !isProfileShareRoute && !isPostShareRoute && !isStyleReferenceShareRoute) {
     return next({ headers: { 'Content-Security-Policy': csp } });
   }
 
@@ -226,9 +242,12 @@ export default async function middleware(request: Request) {
   headers.delete('content-encoding');
 
   if (request.method === 'HEAD') {
+    const isAppShellFallback = isKnownShareRoute
+      && originResponse.status === 404
+      && contentType.includes('text/html');
     return new Response(null, {
-      status: originResponse.status,
-      statusText: originResponse.statusText,
+      status: isAppShellFallback ? 200 : originResponse.status,
+      statusText: isAppShellFallback ? 'OK' : originResponse.statusText,
       headers,
     });
   }
@@ -239,9 +258,12 @@ export default async function middleware(request: Request) {
   const pageHtml = shareMetadata
     ? applyShareMetadata(html, shareMetadata, shareMetadataRequest?.canonicalUrl || `${requestUrl.origin}${requestUrl.pathname}`)
     : html;
+  const isAppShellFallback = isKnownShareRoute
+    && originResponse.status === 404
+    && contentType.includes('text/html');
   return new Response(injectNonce(pageHtml, nonce), {
-    status: originResponse.status,
-    statusText: originResponse.statusText,
+    status: isAppShellFallback ? 200 : originResponse.status,
+    statusText: isAppShellFallback ? 'OK' : originResponse.statusText,
     headers,
   });
 }

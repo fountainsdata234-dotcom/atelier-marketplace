@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUp, Download, X, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { User, ClothPost, AdminPromoPlan, BroadcastMessage, UserRole, AppNotification } from './types';
@@ -1669,10 +1670,10 @@ export default function App() {
         isDarkMode={isDarkMode}
       />
 
-      {imageViewer && (
+      {imageViewer && createPortal(
         <div
           data-image-viewer
-          className="fixed inset-0 z-[120] flex flex-col bg-black/95 p-3 backdrop-blur-xl sm:p-5"
+          className="image-viewer-overlay fixed inset-0 z-[120] flex flex-col bg-black/95 p-3 backdrop-blur-xl sm:p-5"
           role="dialog"
           aria-modal="true"
           aria-label="Full-screen image viewer"
@@ -1704,7 +1705,7 @@ export default function App() {
           </div>
           <div
             ref={imageStageRef}
-            className="relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden py-3"
+            className="image-viewer-stage relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden py-3"
             onPointerDown={handleImagePointerDown}
             onPointerMove={handleImagePointerMove}
             onPointerUp={handleImagePointerUp}
@@ -1719,7 +1720,7 @@ export default function App() {
               src={imageViewer.src}
               alt={imageViewer.alt}
               draggable={false}
-              className={`max-h-full max-w-full select-none object-contain ${imageViewport.scale > 1 && imageDragMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`}
+              className={`image-viewer-image select-none object-contain ${imageViewport.scale > 1 && imageDragMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`}
               style={{
                 transform: `translate(${imageViewport.x}px, ${imageViewport.y}px) scale(${imageViewport.scale})`,
                 transformOrigin: 'center',
@@ -1765,7 +1766,8 @@ export default function App() {
               <ZoomIn className="h-5 w-5" />
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
     </div>

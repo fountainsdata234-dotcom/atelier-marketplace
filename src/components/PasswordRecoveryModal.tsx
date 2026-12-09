@@ -40,8 +40,8 @@ export const PasswordRecoveryModal: React.FC<PasswordRecoveryModalProps> = ({ is
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl sm:p-8 ${
+    <div className="auth-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div className={`auth-modal-panel auth-modal-panel--compact w-full max-w-md rounded-2xl border p-6 shadow-2xl sm:p-8 ${
         isDarkMode ? 'border-neutral-800 bg-[#121316] text-neutral-100' : 'border-neutral-200 bg-white text-neutral-900'
       }`}>
         <div className="mb-6 text-center">
