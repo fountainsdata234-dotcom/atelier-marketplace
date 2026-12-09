@@ -4,6 +4,7 @@ import cors from 'cors';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { fulfillCollectionSlotPayment } from './collectionSlotFulfillment.js';
+import { fulfillPostSlotPayment } from './postSlotFulfillment.js';
 import { getMessaging } from 'firebase-admin/messaging';
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import type { Transaction } from 'firebase-admin/firestore';
@@ -15,6 +16,12 @@ import { listLocationCountries, listLocationCurrencies, listLocationRegions, res
 import { adminAuth, firebaseAdminEnabled, firestore } from './firebaseAdmin.js';
 import type { UserLocation, UserRole } from '../src/types.js';
 import { parseMarketplaceSearch } from '../src/utils/marketplaceSearch.js';
+import {
+  FREE_POST_SLOTS,
+  MAX_POST_SLOTS_PER_PURCHASE,
+  PROMOTION_PLANS,
+  getPostSlotPurchaseAmount,
+} from '../src/utils/monetization.js';
 import { matchesReservedPublicIdentity, replaceSellerNameInTitle } from '../src/utils/profile.js';
 import {
   MAX_IMAGE_UPLOAD_BYTES,
@@ -376,16 +383,74 @@ app.use((_req, res, next) => {
   next();
 });
 
-const PAYSTACK_PLANS = {
-  starter: { amount: 500000, durationDays: 30 },
-  professional: { amount: 2500000, durationDays: 180 },
-  premium: { amount: 5000000, durationDays: 365 },
-} as const;
+const PAYSTACK_PLANS = PROMOTION_PLANS;
 
 function paystackSupabase() {
   return supabaseDataEnabled
     ? createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } })
     : null;
+}
+
+async function getAuthorPromotionState(userId: string) {
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required to check promotion status.');
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('is_promoted,promotion_expires_at')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!profile) throw new Error('Promotion owner profile could not be loaded.');
+  const rawExpiry = profile.promotion_expires_at;
+  const expiresAt = typeof rawExpiry === 'string' ? rawExpiry : undefined;
+  const expiryTime = rawExpiry == null
+    ? null
+    : typeof rawExpiry === 'string'
+      ? new Date(rawExpiry).getTime()
+      : Number.NaN;
+  return {
+    isPromoted: profile.is_promoted === true
+      && (expiryTime === null || (Number.isFinite(expiryTime) && expiryTime > Date.now())),
+    expiresAt,
+  };
+}
+
+async function getPostSlotUsage(userId: string) {
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required for post slot usage.');
+  const [profile, postCount] = await Promise.all([
+    readProfile(userId),
+    supabase.from('posts').select('id', { count: 'exact', head: true })
+      .eq('author_id', userId)
+      .is('deleted_at', null),
+  ]);
+  if (postCount.error) throw postCount.error;
+  const purchasedSlots = Math.max(0, Number(profile?.postSlotsPurchased || 0));
+  const used = Math.max(0, postCount.count || 0);
+  const limit = FREE_POST_SLOTS + purchasedSlots;
+  return {
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    freeSlots: FREE_POST_SLOTS,
+    purchasedSlots,
+  };
+}
+
+function getPaystackCallbackUrl(tab?: string) {
+  const callbackUrl = new URL(process.env.PAYSTACK_CALLBACK_URL || 'https://www.fabsattire.com/premium/verify');
+  if (tab === 'posts') {
+    callbackUrl.pathname = '/premium/verify';
+    callbackUrl.searchParams.set('tab', 'posts');
+  }
+  return callbackUrl.toString();
+}
+
+function isPostSlotLimitError(error: unknown) {
+  if (!error || typeof error !== 'object') return false;
+  const details = error as { code?: unknown; message?: unknown; details?: unknown };
+  const text = `${String(details.message || '')} ${String(details.details || '')}`;
+  return details.code === 'P0001' && text.includes('POST_SLOT_LIMIT_REACHED');
 }
 
 async function reconcilePromotionExpiry() {
@@ -440,42 +505,72 @@ async function activatePaystackPayment(reference: string, paymentData?: Record<s
 
   const { data: payment, error } = await supabase
     .from('premium_payments')
-    .select('*')
+    .select('user_id,plan_id,amount,currency,status')
     .eq('reference', reference)
     .maybeSingle();
   if (error) throw error;
   if (!payment || payment.status === 'refunded') return null;
-  if (payment.status === 'successful') return payment;
 
   const plan = PAYSTACK_PLANS[payment.plan_id as keyof typeof PAYSTACK_PLANS];
   if (!plan) throw new Error('Unknown premium plan.');
-
-  const activationDate = payment.activated_at ? new Date(payment.activated_at) : new Date();
-  const expiresAt = payment.expires_at || new Date(activationDate.getTime() + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
-  await supabase.from('premium_payments').update({
-    status: 'successful',
-    activated_at: payment.activated_at || new Date().toISOString(),
-    expires_at: expiresAt,
-    provider_data: paymentData || payment.provider_data || {},
-    updated_at: new Date().toISOString(),
-  }).eq('reference', reference).neq('status', 'refunded');
-  await supabase.from('profiles').update({
-    is_promoted: true,
-    promotion_expires_at: expiresAt,
-    updated_at: new Date().toISOString(),
-  }).eq('id', payment.user_id);
-  await updateAuthorPromotion(payment.user_id, true);
-  await recordSiteActivity({
-    eventType: 'premium_payment_successful',
-    summary: 'Merchant premium promotion payment was successfully activated.',
-    actorId: String(payment.user_id),
-    metadata: {
-      planId: String(payment.plan_id),
-      amount: Number(payment.amount),
-      currency: String(payment.currency || 'NGN'),
-    },
+  const { data: expiresAt, error: activationError } = await supabase.rpc('activate_premium_payment', {
+    p_reference: reference,
+    p_duration_days: plan.durationDays,
+    p_provider_data: paymentData || {},
   });
-  return payment;
+  if (activationError) throw activationError;
+  if (typeof expiresAt !== 'string') return null;
+
+  const currentPromotion = await getAuthorPromotionState(payment.user_id);
+  await updateAuthorPromotion(payment.user_id, currentPromotion.isPromoted);
+  if (payment.status !== 'successful') {
+    await recordSiteActivity({
+      eventType: 'premium_payment_successful',
+      summary: 'Merchant premium promotion payment was successfully activated.',
+      actorId: String(payment.user_id),
+      metadata: {
+        planId: String(payment.plan_id),
+        amount: Number(payment.amount),
+        currency: String(payment.currency || 'NGN'),
+      },
+    });
+  }
+  return { ...payment, expires_at: currentPromotion.expiresAt, is_promoted: currentPromotion.isPromoted };
+}
+
+async function activatePostSlotPayment(reference: string, providerData: Record<string, unknown> = {}) {
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required for post slot fulfillment.');
+  const { data: payment, error } = await supabase.from('post_slot_payments')
+    .select('user_id,quantity,amount,currency,status')
+    .eq('reference', reference)
+    .maybeSingle();
+  if (error) throw error;
+  if (!payment) return null;
+
+  const purchasedSlots = await fulfillPostSlotPayment(
+    (functionName, args) => supabase.rpc(functionName, args),
+    reference,
+    providerData,
+  );
+  if (payment.status !== 'successful') {
+    try {
+      await recordSiteActivity({
+        eventType: 'post_slots_payment_successful',
+        summary: 'Merchant post-slot payment was successfully activated.',
+        actorId: String(payment.user_id),
+        metadata: {
+          amount: Number(payment.amount),
+          currency: String(payment.currency || 'NGN'),
+          quantity: Number(payment.quantity),
+          purchasedSlots,
+        },
+      });
+    } catch (activityError) {
+      console.error('Post slots were activated but their activity event could not be recorded.', activityError);
+    }
+  }
+  return { purchasedSlots, quantity: Number(payment.quantity) };
 }
 
 app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit: '1mb' }), async (req, res) => {
@@ -504,19 +599,26 @@ app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit:
     const amount = Number(event.data?.amount);
     const currency = String(event.data?.currency || '').toUpperCase();
     const supabase = paystackSupabase();
-    const { data: payment } = await supabase!.from('premium_payments').select('*').eq('reference', reference).maybeSingle();
-    if (payment && payment.amount === amount && payment.currency === currency && String(event.data?.status || '').toLowerCase() === 'success') {
+    if (!supabase) {
+      res.status(503).json({ error: 'Payment records are temporarily unavailable.' });
+      return;
+    }
+    const isSuccessfulCharge = String(event.data?.status || '').toLowerCase() === 'success';
+    const { data: payment } = await supabase.from('premium_payments').select('*').eq('reference', reference).maybeSingle();
+    if (payment && payment.amount === amount && payment.currency === currency && isSuccessfulCharge) {
       await activatePaystackPayment(reference, event.data);
     }
-  }
-  if (event.event === 'charge.success' && String(event.data?.reference || '').startsWith('FABS-SLOT-')) {
-    const reference = String(event.data?.reference || '');
-    const amount = Number(event.data?.amount);
-    const currency = String(event.data?.currency || '').toUpperCase();
-    const supabase = paystackSupabase();
-    const { data: slotPayment } = await supabase!.from('collection_slot_payments').select('*').eq('reference', reference).maybeSingle();
-    if (slotPayment && slotPayment.amount === amount && slotPayment.currency === currency && String(event.data?.status || '').toLowerCase() === 'success') {
-      await activateCollectionSlot(reference, event.data);
+    if (reference.startsWith('FABS-SLOT-')) {
+      const { data: slotPayment } = await supabase.from('collection_slot_payments').select('*').eq('reference', reference).maybeSingle();
+      if (slotPayment && slotPayment.amount === amount && slotPayment.currency === currency && isSuccessfulCharge) {
+        await activateCollectionSlot(reference, event.data || {});
+      }
+    }
+    if (reference.startsWith('FABS-POST-SLOT-')) {
+      const { data: slotPayment } = await supabase.from('post_slot_payments').select('*').eq('reference', reference).maybeSingle();
+      if (slotPayment && slotPayment.amount === amount && slotPayment.currency === currency && isSuccessfulCharge) {
+        await activatePostSlotPayment(reference, event.data || {});
+      }
     }
   }
   res.sendStatus(200);
@@ -2062,7 +2164,10 @@ app.post('/api/seller-collections', requireAuth, requireActiveAccount, async (re
     ? await getSellerCollections(req.authUser!.uid)
     : (await firestore.collection('profiles').doc(req.authUser!.uid).collection('sellerCollections').get()).docs;
   const purchasedSlots = Math.min(28, Math.max(0, Number(profile.collectionSlotsPurchased || 0)));
-  const collectionLimit = Math.min(30, (profile.isPromoted === true ? 10 : 2) + purchasedSlots);
+  const promotionExpiry = profile.promotionExpiresAt ?? profile.promotion_expires_at;
+  const promotionActive = profile.isPromoted === true
+    && (promotionExpiry == null || new Date(String(promotionExpiry)).getTime() > Date.now());
+  const collectionLimit = Math.min(30, (promotionActive ? 10 : 2) + purchasedSlots);
   if (existingCollections.length >= collectionLimit) {
     res.status(403).json({ error: `Your account has reached its ${collectionLimit}-collection limit.` });
     return;
@@ -2252,7 +2357,8 @@ function canPublishStory(profile: ProfileRecord | null) {
   const promotionExpiry = profile?.promotionExpiresAt ?? profile?.promotion_expires_at;
   const promotionValid = profile?.isPromoted === true
     && (promotionExpiry == null || new Date(String(promotionExpiry)).getTime() > Date.now());
-  return profile?.role === 'admin' || (profile?.role === 'tailor' && promotionValid);
+  return profile?.role === 'admin'
+    || (['tailor', 'fabric_seller'].includes(String(profile?.role)) && promotionValid);
 }
 
 let expiredStoryCleanupRunning = false;
@@ -2352,7 +2458,7 @@ app.post('/api/stories', requireAuth, requireActiveAccount, async (req: Authenti
   try {
     const profile = await readProfile(req.authUser!.uid);
     if (!canPublishStory(profile)) {
-      res.status(403).json({ error: 'Only an admin or active promoted tailor can add a story.' });
+      res.status(403).json({ error: 'Only an admin or active promoted merchant can add a story.' });
       return;
     }
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -2541,7 +2647,7 @@ app.post('/api/upload', requireAuth, requireActiveAccount, requireAbuseLimit('im
   if (safeFolder === 'stories') {
     const profile = await readProfile(req.authUser!.uid);
     if (!canPublishStory(profile)) {
-      res.status(403).json({ error: 'Only an admin or active promoted tailor can upload a story.' });
+      res.status(403).json({ error: 'Only an admin or active promoted merchant can upload a story.' });
       return;
     }
   }
@@ -2867,26 +2973,240 @@ app.post('/api/paystack/initialize', requireAuth, requireActiveAccount, async (r
 app.get('/api/paystack/verify', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const reference = String(req.query.reference || '').trim().slice(0, 100);
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
-  if (!reference || !secret) {
+  const supabase = paystackSupabase();
+  if (!reference) {
     res.status(400).json({ error: 'A valid payment reference is required.' });
     return;
   }
-  const providerResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-    headers: { Authorization: `Bearer ${secret}` },
-  });
-  const provider = await providerResponse.json() as { status?: boolean; data?: { status?: string; amount?: number; currency?: string } };
+  if (!secret || !supabase) {
+    res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
+    return;
+  }
+  const { data: payment, error: paymentError } = await supabase.from('premium_payments')
+    .select('user_id,plan_id,amount,currency,status,expires_at')
+    .eq('reference', reference)
+    .maybeSingle();
+  if (paymentError) {
+    console.error('Promotion payment record could not be loaded for verification.', paymentError);
+    res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
+    return;
+  }
+  if (!payment || payment.user_id !== req.authUser!.uid) {
+    res.status(404).json({ error: 'This payment does not belong to your account.' });
+    return;
+  }
+  if (payment.status === 'successful') {
+    try {
+      const promotion = await getAuthorPromotionState(payment.user_id);
+      res.json({ status: 'successful', ...promotion });
+    } catch (error) {
+      console.error('Current promotion status could not be loaded after payment verification.', error);
+      res.status(503).json({ error: 'Promotion status is temporarily unavailable.' });
+    }
+    return;
+  }
+  if (payment.status === 'refunded' || payment.status === 'failed') {
+    res.status(400).json({ error: 'This promotion payment cannot be activated.' });
+    return;
+  }
+
+  let providerResponse: globalThis.Response;
+  let provider: { status?: boolean; data?: { reference?: string; status?: string; amount?: number; currency?: string } };
+  try {
+    providerResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    provider = await providerResponse.json() as typeof provider;
+  } catch (error) {
+    console.error('Promotion payment verification request failed.', error instanceof Error ? error.message : error);
+    res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
+    return;
+  }
   if (!providerResponse.ok || !provider.status || provider.data?.status !== 'success') {
     res.json({ status: 'pending' });
     return;
   }
-  const supabase = paystackSupabase();
-  const { data: payment } = await supabase!.from('premium_payments').select('*').eq('reference', reference).maybeSingle();
-  if (!payment || payment.user_id !== req.authUser!.uid || payment.amount !== provider.data.amount || payment.currency !== provider.data.currency) {
-    res.status(400).json({ error: 'This payment does not belong to your account.' });
+  if (
+    provider.data.reference !== reference
+    || payment.amount !== provider.data.amount
+    || payment.currency !== String(provider.data.currency || '').toUpperCase()
+  ) {
+    res.status(400).json({ error: 'The payment amount or reference does not match this checkout.' });
     return;
   }
-  await activatePaystackPayment(reference, provider.data as Record<string, unknown>);
-  res.json({ status: 'successful', expiresAt: (await supabase!.from('premium_payments').select('expires_at').eq('reference', reference).single()).data?.expires_at });
+  try {
+    const activated = await activatePaystackPayment(reference, provider.data as Record<string, unknown>);
+    if (!activated) {
+      res.status(409).json({ error: 'This promotion payment could not be activated.' });
+      return;
+    }
+    res.json({
+      status: 'successful',
+      isPromoted: activated.is_promoted,
+      expiresAt: activated.expires_at,
+    });
+  } catch (error) {
+    console.error('Promotion payment activation failed.', error);
+    res.status(503).json({ error: 'Promotion activation is temporarily unavailable. Please check again shortly.' });
+  }
+});
+
+app.get('/api/post-slots/usage', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json(await getPostSlotUsage(req.authUser!.uid));
+  } catch (error) {
+    console.error('Post slot usage could not be loaded.', error);
+    res.status(503).json({ error: 'Post slot usage is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/post-slots/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
+  const supabase = paystackSupabase();
+  const quantity = req.body?.quantity;
+  const amount = typeof quantity === 'number' ? getPostSlotPurchaseAmount(quantity) : null;
+  if (!Number.isInteger(quantity) || amount === null) {
+    res.status(400).json({ error: `Choose a whole number of post slots from 1 to ${MAX_POST_SLOTS_PER_PURCHASE}.` });
+    return;
+  }
+  if (!secret || !supabase) {
+    res.status(503).json({ error: 'Post slot payments are temporarily unavailable.' });
+    return;
+  }
+  const profile = await readProfile(req.authUser!.uid);
+  if (!profile || !['tailor', 'fabric_seller'].includes(String(profile.role))) {
+    res.status(403).json({ error: 'Only merchants can purchase post slots.' });
+    return;
+  }
+  if (!await enforceAbuseLimit(req, res, 'payment_initialize')) return;
+  const email = String(profile.email || req.authUser!.email || '').trim();
+  if (!email) {
+    res.status(400).json({ error: 'A valid account email is required for payment.' });
+    return;
+  }
+  const reference = `FABS-POST-SLOT-${randomUUID().replace(/-/g, '').slice(0, 18).toUpperCase()}`;
+  const { error: insertError } = await supabase.from('post_slot_payments').insert({
+    reference,
+    user_id: req.authUser!.uid,
+    quantity,
+    amount,
+    currency: 'NGN',
+    status: 'pending',
+    email,
+  });
+  if (insertError) {
+    console.error('Unable to create post slot payment.', insertError);
+    res.status(503).json({ error: 'The post slot payment could not be started.' });
+    return;
+  }
+
+  try {
+    const providerResponse = await fetch('https://api.paystack.co/transaction/initialize', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        amount,
+        currency: 'NGN',
+        reference,
+        callback_url: getPaystackCallbackUrl('posts'),
+        metadata: { user_id: req.authUser!.uid, purchase: 'post_slots', quantity },
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const provider = await providerResponse.json() as { status?: boolean; message?: string; data?: { authorization_url?: string } };
+    if (!providerResponse.ok || !provider.status || !provider.data?.authorization_url) {
+      await supabase.from('post_slot_payments').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('reference', reference);
+      res.status(503).json({ error: provider.message || 'Payment provider could not start checkout.' });
+      return;
+    }
+    try {
+      await recordSiteActivity({
+        eventType: 'post_slots_checkout_started',
+        summary: 'Merchant started post-slot checkout.',
+        actorId: req.authUser!.uid,
+        metadata: { amount, currency: 'NGN', quantity },
+      });
+    } catch (error) {
+      console.error('Post-slot checkout started but its activity event could not be recorded.', error);
+    }
+    res.json({ authorizationUrl: provider.data.authorization_url, reference });
+  } catch (error) {
+    console.error('Post slot checkout initialization failed.', error instanceof Error ? error.message : error);
+    await supabase.from('post_slot_payments').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('reference', reference);
+    res.status(503).json({ error: 'Payment provider is temporarily unavailable.' });
+  }
+});
+
+app.get('/api/post-slots/verify', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const reference = String(req.query.reference || '').trim().slice(0, 100);
+  const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
+  const supabase = paystackSupabase();
+  if (!reference) {
+    res.status(400).json({ error: 'A valid post slot payment reference is required.' });
+    return;
+  }
+  if (!secret || !supabase) {
+    res.status(503).json({ error: 'Post slot payment verification is temporarily unavailable.' });
+    return;
+  }
+  const { data: payment, error: paymentError } = await supabase.from('post_slot_payments')
+    .select('user_id,quantity,amount,currency,status')
+    .eq('reference', reference)
+    .maybeSingle();
+  if (paymentError) {
+    console.error('Post slot payment record could not be loaded for verification.', paymentError);
+    res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
+    return;
+  }
+  if (!payment || payment.user_id !== req.authUser!.uid) {
+    res.status(404).json({ error: 'This payment does not belong to your account.' });
+    return;
+  }
+  if (payment.status === 'successful') {
+    const usage = await getPostSlotUsage(req.authUser!.uid);
+    res.json({ status: 'successful', purchasedSlots: usage.purchasedSlots, quantity: payment.quantity });
+    return;
+  }
+  if (payment.status === 'refunded' || payment.status === 'failed') {
+    res.status(400).json({ error: 'This post slot payment cannot be activated.' });
+    return;
+  }
+
+  let providerResponse: globalThis.Response;
+  let provider: { status?: boolean; data?: { reference?: string; status?: string; amount?: number; currency?: string } };
+  try {
+    providerResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    provider = await providerResponse.json() as typeof provider;
+  } catch (error) {
+    console.error('Post slot payment verification request failed.', error instanceof Error ? error.message : error);
+    res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
+    return;
+  }
+  if (!providerResponse.ok || !provider.status || provider.data?.status !== 'success') {
+    res.json({ status: 'pending' });
+    return;
+  }
+  if (
+    provider.data.reference !== reference
+    || payment.amount !== provider.data.amount
+    || payment.currency !== String(provider.data.currency || '').toUpperCase()
+  ) {
+    res.status(400).json({ error: 'The payment amount or reference does not match this checkout.' });
+    return;
+  }
+
+  const activation = await activatePostSlotPayment(reference, provider.data as Record<string, unknown>);
+  if (!activation) {
+    res.status(409).json({ error: 'The post slot payment could not be activated.' });
+    return;
+  }
+  const usage = await getPostSlotUsage(req.authUser!.uid);
+  res.json({ status: 'successful', purchasedSlots: usage.purchasedSlots, quantity: activation.quantity });
 });
 
 async function activateCollectionSlot(reference: string, providerData: Record<string, unknown> = {}) {
@@ -6200,8 +6520,28 @@ app.post('/api/posts', requireAuth, requireActiveAccount, async (req: Authentica
     return;
   }
   if (!await enforceAbuseLimit(req, res, 'listing_write')) return;
+  let postSlotUsage: Awaited<ReturnType<typeof getPostSlotUsage>>;
+  try {
+    postSlotUsage = await getPostSlotUsage(req.authUser!.uid);
+  } catch (error) {
+    console.error('Merchant post quota could not be checked before listing creation.', error);
+    res.status(503).json({ error: 'Your post slot balance could not be checked. Please try again.' });
+    return;
+  }
+  if (postSlotUsage.remaining === 0) {
+    res.status(403).json({
+      code: 'POST_SLOT_LIMIT_REACHED',
+      error: 'You have used all available post slots. Buy more slots to publish another listing.',
+      usage: postSlotUsage,
+    });
+    return;
+  }
   const intent = input.intent === 'draft' ? 'draft' : 'pending_review';
   const timestamp = new Date().toISOString();
+  const promotionExpiry = authorProfile?.promotionExpiresAt ?? authorProfile?.promotion_expires_at;
+  const promotionExpiryTime = promotionExpiry == null ? null : new Date(String(promotionExpiry)).getTime();
+  const promotionIsActive = (authorProfile?.isPromoted === true || authorProfile?.is_promoted === true)
+    && (promotionExpiryTime === null || (Number.isFinite(promotionExpiryTime) && promotionExpiryTime > Date.now()));
   const post = {
     ...validation.value,
     author_id: req.authUser!.uid,
@@ -6211,11 +6551,23 @@ app.post('/api/posts', requireAuth, requireActiveAccount, async (req: Authentica
     created_at: timestamp,
     updated_at: timestamp,
     published_at: null,
-    is_promoted: authorProfile?.isPromoted === true || authorProfile?.is_promoted === true,
+    is_promoted: promotionIsActive,
     is_blocked: false,
   };
   if (supabaseDataEnabled) {
-    const created = await createPostWithUser(post, req.authUser!.uid);
+    let created: Awaited<ReturnType<typeof createPostWithUser>>;
+    try {
+      created = await createPostWithUser(post, req.authUser!.uid);
+    } catch (error) {
+      if (isPostSlotLimitError(error)) {
+        res.status(403).json({
+          code: 'POST_SLOT_LIMIT_REACHED',
+          error: 'You have used all available post slots. Buy more slots to publish another listing.',
+        });
+        return;
+      }
+      throw error;
+    }
     const createdId = String(created.id);
     await recordListingChange(createdId, req.authUser!.uid, intent === 'draft' ? 'draft_created' : 'submitted_for_review');
     await recordSiteActivity({
