@@ -91,6 +91,9 @@ const DiscoveryCarousel: React.FC<DiscoveryCarouselProps> = ({ posts, isDarkMode
   const [activeIndex, setActiveIndex] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const suppressClick = useRef(false);
+  const thumbnailTrackRef = useRef<HTMLDivElement>(null);
+  const activeThumbnailRef = useRef<HTMLButtonElement>(null);
+  const [hasThumbnailOverflow, setHasThumbnailOverflow] = useState(false);
   const prefersReducedMotion = useReducedMotion();
   const availablePosts = posts.filter(post => Boolean(discoveryImage(post)));
 
@@ -101,11 +104,45 @@ const DiscoveryCarousel: React.FC<DiscoveryCarouselProps> = ({ posts, isDarkMode
   }, [availablePosts.length, prefersReducedMotion]);
 
   useEffect(() => {
+    const track = thumbnailTrackRef.current;
+    if (!track) return;
+    const updateOverflow = () => setHasThumbnailOverflow(track.scrollWidth > track.clientWidth + 1);
+    updateOverflow();
+    window.addEventListener('resize', updateOverflow);
+    return () => window.removeEventListener('resize', updateOverflow);
+  }, [availablePosts.length]);
+
+  useEffect(() => {
     if (activeIndex >= availablePosts.length) setActiveIndex(0);
   }, [activeIndex, availablePosts.length]);
 
+  useEffect(() => {
+    const track = thumbnailTrackRef.current;
+    const activeThumbnail = activeThumbnailRef.current;
+    if (!track || !activeThumbnail) return;
+
+    const trackBounds = track.getBoundingClientRect();
+    const thumbnailBounds = activeThumbnail.getBoundingClientRect();
+    const left = thumbnailBounds.left < trackBounds.left
+      ? track.scrollLeft - (trackBounds.left - thumbnailBounds.left)
+      : thumbnailBounds.right > trackBounds.right
+        ? track.scrollLeft + thumbnailBounds.right - trackBounds.right
+        : track.scrollLeft;
+    if (left !== track.scrollLeft) {
+      track.scrollTo({ left, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    }
+  }, [activeIndex, prefersReducedMotion]);
+
   if (availablePosts.length < DISCOVERY_POST_THRESHOLD) return null;
   const activePost = availablePosts[activeIndex % availablePosts.length];
+  const scrollThumbnails = (direction: -1 | 1) => {
+    const track = thumbnailTrackRef.current;
+    if (!track) return;
+    track.scrollBy({
+      left: direction * Math.max(track.clientWidth * 0.75, 120),
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+  };
 
   return (
     <section className={`overflow-hidden rounded-[1.75rem] border ${isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm'}`}>
@@ -159,12 +196,45 @@ const DiscoveryCarousel: React.FC<DiscoveryCarouselProps> = ({ posts, isDarkMode
           <span className="mt-4 inline-flex rounded-full bg-white px-4 py-2 text-xs font-bold text-neutral-950">View piece</span>
         </div>
       </button>
-      <div className="grid grid-cols-4 gap-2 p-3 sm:grid-cols-6 lg:grid-cols-8">
-        {availablePosts.slice(0, 8).map((post, index) => (
-          <button key={post.id} type="button" aria-label={`Show ${post.title}`} onClick={() => setActiveIndex(index)} className={`aspect-square overflow-hidden rounded-xl border-2 ${index === activeIndex ? 'border-amber-400' : 'border-transparent opacity-70'}`}>
-            <img src={discoveryImage(post)} alt="" className="h-full w-full bg-[#f3f0e9] object-contain" />
+      <div className="flex items-center gap-2 p-3" role="group" aria-label="Collection image thumbnails">
+        {hasThumbnailOverflow && (
+          <button
+            type="button"
+            aria-label="Scroll thumbnails left"
+            onClick={() => scrollThumbnails(-1)}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-neutral-700 text-neutral-300 transition hover:border-amber-400 hover:text-amber-300"
+          >
+            <ChevronLeft className="h-4 w-4" />
           </button>
-        ))}
+        )}
+        <div
+          ref={thumbnailTrackRef}
+          className="flex min-w-0 flex-1 snap-x snap-mandatory gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {availablePosts.map((post, index) => (
+            <button
+              key={post.id}
+              ref={index === activeIndex ? activeThumbnailRef : undefined}
+              type="button"
+              aria-label={`Show ${post.title}`}
+              aria-pressed={index === activeIndex}
+              onClick={() => setActiveIndex(index)}
+              className={`h-11 w-11 shrink-0 snap-start overflow-hidden rounded-xl border-2 transition sm:h-14 sm:w-14 ${index === activeIndex ? 'border-amber-400' : 'border-transparent opacity-70 hover:opacity-100'}`}
+            >
+              <img src={discoveryImage(post)} alt="" loading="lazy" className="h-full w-full bg-[#f3f0e9] object-contain" />
+            </button>
+          ))}
+        </div>
+        {hasThumbnailOverflow && (
+          <button
+            type="button"
+            aria-label="Scroll thumbnails right"
+            onClick={() => scrollThumbnails(1)}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-neutral-700 text-neutral-300 transition hover:border-amber-400 hover:text-amber-300"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        )}
       </div>
     </section>
   );

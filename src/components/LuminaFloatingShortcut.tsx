@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot } from 'lucide-react';
+import { LuminaMascot } from './LuminaMascot';
 
 interface LuminaFloatingShortcutProps {
   onOpen: () => void;
@@ -129,7 +129,7 @@ export const LuminaFloatingShortcut: React.FC<LuminaFloatingShortcutProps> = ({ 
       style={{ left: position.left, bottom: position.bottom }}
     >
       <span className="lumina-floating-halo" aria-hidden="true" />
-      <Bot className="lumina-floating-icon relative z-10 h-6 w-6" aria-hidden="true" />
+      <LuminaMascot className="relative z-10 h-7 w-7" />
       <svg className="lumina-floating-label" viewBox="0 0 96 62" aria-hidden="true">
         <path id="lumina-label-path" d="M 11 31 A 37 37 0 0 0 85 31" />
         <text>
