@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface PostImageProps {
   src: string;
@@ -17,6 +17,8 @@ interface PostImageProps {
   onContextMenu?: React.MouseEventHandler<HTMLImageElement>;
   fit?: 'contain' | 'cover' | 'natural';
 }
+
+const IMAGE_RETRY_DELAYS_MS = [500, 1500] as const;
 
 export const PostImage: React.FC<PostImageProps> = ({
   src,
@@ -73,19 +75,28 @@ const PostImageContent: React.FC<PostImageProps> = ({
 }) => {
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const [isUnavailable, setIsUnavailable] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const retryTimer = useRef<number | null>(null);
   const displaySource = failedSource === src && fallbackSrc && fallbackSrc !== src
     ? fallbackSrc
     : isUnavailable ? '' : src;
 
   useEffect(() => {
+    if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+    retryTimer.current = null;
     setFailedSource(null);
     setIsUnavailable(false);
+    setRetryAttempt(0);
+    return () => {
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
+    };
   }, [src, fallbackSrc]);
 
   return (
     <div data-post-image="true" data-prevent-global-image-viewer={onClick ? 'true' : undefined} className={`relative isolate overflow-hidden bg-transparent ${className}`}>
       {displaySource ? (
         <img
+          key={`${displaySource}:${retryAttempt}`}
           src={displaySource}
           alt={alt}
           className={`relative z-10 block w-full ${fit === 'natural' ? 'h-auto' : `h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`} ${imageClassName}`}
@@ -94,8 +105,19 @@ const PostImageContent: React.FC<PostImageProps> = ({
           fetchPriority={fetchPriority}
           referrerPolicy={referrerPolicy}
           onError={event => {
-            if (failedSource !== src && fallbackSrc && fallbackSrc !== src) setFailedSource(src);
-            else setIsUnavailable(true);
+            if (retryAttempt < IMAGE_RETRY_DELAYS_MS.length) {
+              retryTimer.current = window.setTimeout(() => {
+                retryTimer.current = null;
+                setRetryAttempt(attempt => attempt + 1);
+              }, IMAGE_RETRY_DELAYS_MS[retryAttempt]);
+              return;
+            }
+            if (failedSource !== src && fallbackSrc && fallbackSrc !== src) {
+              setFailedSource(src);
+              setRetryAttempt(0);
+              return;
+            }
+            setIsUnavailable(true);
             onError?.(event);
           }}
           draggable={draggable}
