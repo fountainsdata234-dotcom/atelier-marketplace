@@ -1162,6 +1162,9 @@ as $$
 declare
   v_operation_id uuid;
   v_lot_id uuid;
+  v_existing_action text;
+  v_existing_direction text;
+  v_existing_credits bigint;
 begin
   if coalesce(auth.role(), '') <> 'service_role' then
     raise exception 'Service role required for bonus credit grants' using errcode = '42501';
@@ -1189,9 +1192,15 @@ begin
   on conflict (user_id, idempotency_key) do nothing
   returning id into v_operation_id;
   if v_operation_id is null then
-    select id into v_operation_id
+    select id, action, direction, credits
+    into v_operation_id, v_existing_action, v_existing_direction, v_existing_credits
     from public.merchant_credit_operations
     where user_id = p_user_id and idempotency_key = p_idempotency_key;
+    if v_existing_action <> 'admin_bonus_grant'
+      or v_existing_direction <> 'bonus_grant'
+      or v_existing_credits <> p_credits then
+      raise exception 'Idempotency key was already used for a different operation' using errcode = '22023';
+    end if;
     return jsonb_build_object('operation_id', v_operation_id, 'already_processed', true);
   end if;
 
