@@ -12,6 +12,8 @@ import {
   PROMOTION_PLANS,
 } from '../utils/monetization';
 import { PostImage } from './PostImage';
+import { MerchantCreditCoin } from './MerchantCreditCoin';
+import { CreditPackageArtwork } from './CreditPackageArtwork';
 
 interface TailorDashboardProps {
   currentUser: User;
@@ -936,21 +938,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                     <h3 className="mt-3 font-serif text-2xl font-bold text-stone-100 sm:text-3xl">Your publishing wallet</h3>
                     {merchantCredits ? (
                       <div className="mt-6 flex items-center gap-4 sm:gap-6">
-                        <div
-                          aria-label="Rotating Fabsattire credit coin"
-                          className="relative grid h-24 w-24 shrink-0 place-items-center rounded-full border border-amber-300/70 bg-[radial-gradient(circle_at_35%_25%,#fff1b8,#f59e0b_28%,#9a3412_72%,#35100d)] shadow-[0_0_45px_rgba(245,158,11,.32),inset_0_0_0_7px_rgba(255,255,255,.12),inset_-12px_-10px_22px_rgba(69,10,10,.4)]"
-                          style={{ perspective: '900px' }}
-                        >
-                          <motion.div
-                            className="absolute inset-[8px] grid place-items-center rounded-full border border-amber-100/50 bg-black/25"
-                            animate={{ rotateY: [0, 360] }}
-                            transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
-                            style={{ transformStyle: 'preserve-3d' }}
-                          >
-                            <img src="/logo.png" alt="" className="h-12 w-12 rounded-full border border-amber-100/40 object-cover shadow-lg" />
-                          </motion.div>
-                          <span aria-hidden="true" className="absolute inset-[-7px] rounded-full border border-dashed border-amber-300/30" />
-                        </div>
+                        <MerchantCreditCoin className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-300/70 shadow-[0_0_45px_rgba(245,158,11,.32)]" />
                         <div className="min-w-0">
                           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/70">Available credits</p>
                           <motion.p
@@ -968,9 +956,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                       </div>
                     ) : (
                       <div className="mt-6 flex items-center gap-4">
-                        <div className="grid h-20 w-20 place-items-center rounded-full border border-amber-400/30 bg-amber-500/10">
-                          <span className="text-xl font-black text-amber-300">0</span>
-                        </div>
+                        <MerchantCreditCoin className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-400/30 shadow-[0_0_32px_rgba(245,158,11,.22)]" />
                         <p className="text-sm text-stone-400">{merchantCreditsLoading ? 'Loading your wallet…' : merchantCreditsError}</p>
                       </div>
                     )}
@@ -1010,6 +996,9 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                               <p className="mt-1 text-xs text-stone-400">{item.credits.toLocaleString()} credits</p>
                             </div>
                             {item.label && <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-300">{item.label}</span>}
+                          </div>
+                          <div className="mt-3 flex min-h-24 items-center justify-center rounded-xl border border-amber-300/10 bg-[radial-gradient(circle_at_50%_70%,rgba(245,158,11,.16),transparent_62%)]">
+                            <CreditPackageArtwork packageId={item.id} />
                           </div>
                           <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/8 pt-4">
                             <span className="text-lg font-black text-amber-300">₦{item.priceNgn.toLocaleString('en-NG')}</span>
@@ -1074,9 +1063,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                         transition={{ duration: 1.35, ease: 'easeOut' }}
                         className="flex flex-col items-center"
                       >
-                        <div className="grid h-28 w-28 place-items-center rounded-full border-2 border-amber-200/70 bg-[radial-gradient(circle_at_35%_25%,#fff7c2,#f59e0b_34%,#7c2d12_78%)] shadow-[0_0_80px_rgba(245,158,11,.55)]">
-                          <img src="/logo.png" alt="" className="h-16 w-16 rounded-full border border-amber-100/60 object-cover" />
-                        </div>
+                        <MerchantCreditCoin celebration className="h-28 w-28 border-2 border-amber-200/70 shadow-[0_0_80px_rgba(245,158,11,.55)]" />
                         <p className="mt-5 text-center font-serif text-2xl font-bold text-stone-100">Credits added</p>
                         <p className="mt-1 text-lg font-black text-amber-300">+{creditPurchaseCelebration.toLocaleString()}</p>
                       </motion.div>
