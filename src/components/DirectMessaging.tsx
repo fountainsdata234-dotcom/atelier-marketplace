@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Send, MessageSquare, Phone, User as UserIcon, Scissors, ArrowLeft, Check, CheckCheck, Megaphone } from 'lucide-react';
+import { X, Send, MessageSquare, Phone, User as UserIcon, Scissors, ArrowLeft, Check, CheckCheck, Megaphone, ReceiptText, Inbox } from 'lucide-react';
 import { User, DirectMessage, ClothPost, AppNotification } from '../types';
 import { storageService } from '../services/storage';
 import { api } from '../services/api';
@@ -36,7 +36,10 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [activePartner, setActivePartner] = useState<User | null>(initialRecipient || null);
   const [inputText, setInputText] = useState('');
-  const [activeTab, setActiveTab] = useState<'conversations' | 'announcements'>(initialRecipient ? 'conversations' : 'announcements');
+  const isMerchant = currentUser.role === 'tailor' || currentUser.role === 'fabric_seller';
+  const [activeTab, setActiveTab] = useState<'requests' | 'conversations' | 'transactions' | 'announcements'>(
+    initialRecipient ? 'conversations' : isMerchant ? 'requests' : 'conversations',
+  );
   const [guidedRequest, setGuidedRequest] = useState('');
   const [guidedInspiration, setGuidedInspiration] = useState('');
   const [guidedTiming, setGuidedTiming] = useState('');
@@ -49,6 +52,8 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
 
   // Load all user conversations
   const [allMessages, setAllMessages] = useState<DirectMessage[]>([]);
+  const [mailboxNextCursor, setMailboxNextCursor] = useState<string | null>(null);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [allUsers, setAllUsers] = useState<User[]>([]);
 
   useEffect(() => {
@@ -61,7 +66,8 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
           api.getNotifications(),
         ]);
         if (!active) return;
-        setAllMessages(remoteMessages);
+        setAllMessages(remoteMessages.items);
+        setMailboxNextCursor(remoteMessages.nextCursor);
         setAllUsers(remoteUsers);
         setNotifications(remoteNotifications);
       } catch (error) {
@@ -93,14 +99,43 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
     return () => { active = false; };
   }, [currentUser.id]);
 
+  const loadOlderMessages = async () => {
+    if (!mailboxNextCursor || loadingOlderMessages) return;
+    setLoadingOlderMessages(true);
+    try {
+      const page = await api.getMessages(mailboxNextCursor);
+      setAllMessages(previous => {
+        const existingIds = new Set(previous.map(message => message.id));
+        return [...previous, ...page.items.filter(message => !existingIds.has(message.id))];
+      });
+      setMailboxNextCursor(page.nextCursor);
+    } catch (error) {
+      setInboxError(safeCustomerErrorMessage(error, 'Older mailbox messages could not be loaded.'));
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  };
+
   const announcementMessages = allMessages.filter(message => message.recipientId === currentUser.id && (message.type === 'general' || message.senderId === 'atelier-system'));
   const hasUnreadAnnouncements = announcementMessages.some(message => !message.isRead) || notifications.some(notification => !notification.isRead);
-  const conversationPartnerIds = new Set(allMessages
+  const transactionMessages = allMessages
+    .filter(message => message.recipientId === currentUser.id && message.type === 'transaction')
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  const requestMessages = allMessages.filter(message =>
+    message.recipientId === currentUser.id
+    && message.type === 'client_request',
+  );
+  const visiblePartnerMessages = allMessages.filter(message =>
+    activeTab === 'requests'
+      ? message.type === 'client_request' || (message.type === 'chat' && message.recipientId === currentUser.id)
+      : message.type === 'chat' || !message.type,
+  );
+  const conversationPartnerIds = new Set(visiblePartnerMessages
     .filter(message => message.type !== 'general' && message.senderId !== 'atelier-system')
     .flatMap(message => [message.senderId, message.recipientId])
     .filter(id => id !== currentUser.id));
   const latestMessageByPartner = new Map<string, string>();
-  allMessages.forEach(message => {
+  visiblePartnerMessages.forEach(message => {
     if (message.type === 'general' || message.senderId === 'atelier-system') return;
     const partnerId = message.senderId === currentUser.id ? message.recipientId : message.senderId;
     const currentLatest = latestMessageByPartner.get(partnerId) || '';
@@ -131,7 +166,7 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
 
   // Set default partner if none
   useEffect(() => {
-    if (!activePartner && conversationPartners.length > 0 && activeTab === 'conversations') {
+    if (!activePartner && conversationPartners.length > 0 && (activeTab === 'conversations' || activeTab === 'requests')) {
       setActivePartner(conversationPartners[0]);
     }
   }, [conversationPartners.length, activeTab]);
@@ -149,11 +184,7 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
     setIsSending(true);
     try {
       const newMsg = await api.sendMessage({
-        senderId: currentUser.id,
-        senderName: currentUser.name,
-        senderRole: currentUser.role,
         recipientId: activePartner.id,
-        recipientName: activePartner.name,
         postId: selectedPost?.id,
         postTitle: selectedPost?.title,
         content: text.trim(),
@@ -227,12 +258,32 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
 
           {inboxError && <p role="status" className="border-b border-amber-500/20 px-4 py-2 text-[11px] text-amber-300">{inboxError}</p>}
           <div className="grid grid-cols-2 gap-1 border-b border-neutral-800/60 p-2">
-            <button type="button" onClick={() => { setActiveTab('conversations'); setActivePartner(null); }} className={`rounded-xl px-2 py-2 text-[10px] font-bold uppercase tracking-wider ${activeTab === 'conversations' ? 'bg-amber-500/15 text-amber-300' : 'text-neutral-400 hover:bg-neutral-800/40'}`}>Conversations</button>
+            {isMerchant && (
+              <button type="button" onClick={() => { setActiveTab('requests'); setActivePartner(null); }} className={`rounded-xl px-2 py-2 text-[10px] font-bold uppercase tracking-wider ${activeTab === 'requests' ? 'bg-amber-500/15 text-amber-300' : 'text-neutral-400 hover:bg-neutral-800/40'}`}>
+                <Inbox className="mr-1 inline h-3 w-3" />Requests
+                {requestMessages.some(message => !message.isRead) && <span className="ml-1 rounded-full bg-amber-400 px-1.5 py-0.5 text-[8px] text-neutral-950">{requestMessages.filter(message => !message.isRead).length}</span>}
+              </button>
+            )}
+            <button type="button" onClick={() => { setActiveTab('conversations'); setActivePartner(null); }} className={`rounded-xl px-2 py-2 text-[10px] font-bold uppercase tracking-wider ${activeTab === 'conversations' ? 'bg-amber-500/15 text-amber-300' : 'text-neutral-400 hover:bg-neutral-800/40'}`}>Messages</button>
+            <button type="button" onClick={() => { setActiveTab('transactions'); setActivePartner(null); }} className={`rounded-xl px-2 py-2 text-[10px] font-bold uppercase tracking-wider ${activeTab === 'transactions' ? 'bg-amber-500/15 text-amber-300' : 'text-neutral-400 hover:bg-neutral-800/40'}`}><ReceiptText className="mr-1 inline h-3 w-3" />Transactions</button>
             <button type="button" onClick={() => { setActiveTab('announcements'); setActivePartner(null); }} className={`relative rounded-xl px-2 py-2 text-[10px] font-bold uppercase tracking-wider ${activeTab === 'announcements' ? 'bg-amber-500/15 text-amber-300' : 'text-neutral-400 hover:bg-neutral-800/40'}`}><Megaphone className="mr-1 inline h-3 w-3" />Announcements{hasUnreadAnnouncements && <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-amber-400" />}</button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {activeTab === 'announcements' ? announcementMessages.length === 0 && notifications.length === 0 ? (
+            {activeTab === 'transactions' ? transactionMessages.length === 0 ? (
+              <div className="p-6 text-center text-xs text-neutral-400">Purchase receipts will appear here permanently.</div>
+            ) : (
+              transactionMessages.map(message => (
+                <article key={message.id} className="rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/10 to-neutral-950/40 p-4">
+                  <div className="flex items-center gap-2 text-amber-300">
+                    <ReceiptText className="h-4 w-4" />
+                    <strong className="text-xs">{String(message.metadata?.kind === 'premium_plan' ? 'Promotion plan' : 'Credit purchase')}</strong>
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-neutral-300">{message.content}</p>
+                  <p className="mt-3 text-[10px] text-neutral-500">{new Date(message.timestamp).toLocaleString()}</p>
+                </article>
+              ))
+            ) : activeTab === 'announcements' ? announcementMessages.length === 0 && notifications.length === 0 ? (
               <div className="p-6 text-center text-xs text-neutral-400">No announcements yet.</div>
             ) : (
               <>
@@ -253,7 +304,9 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
               </>
             ) : conversationPartners.length === 0 ? (
               <div className="p-6 text-center text-xs text-neutral-400">
-                No conversations yet. Inquire about a seller’s work to start chatting.
+                {activeTab === 'requests'
+                  ? 'No client requests yet. New buyer inquiries will appear here.'
+                  : 'No conversations yet. Inquire about a seller’s work to start chatting.'}
               </div>
             ) : (
               conversationPartners.map((partner) => {
@@ -281,11 +334,21 @@ export const DirectMessaging: React.FC<DirectMessagingProps> = ({
                 );
               })
             )}
+            {mailboxNextCursor && (
+              <button
+                type="button"
+                disabled={loadingOlderMessages}
+                onClick={() => void loadOlderMessages()}
+                className="mt-2 w-full rounded-xl border border-neutral-700 px-3 py-2 text-[10px] font-semibold text-neutral-400 hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
+              >
+                {loadingOlderMessages ? 'Loading older messages…' : 'Load older messages'}
+              </button>
+            )}
           </div>
         </div>
 
         {/* Right: Active Chat Area */}
-        {activePartner && activeTab === 'conversations' ? (
+        {activePartner && (activeTab === 'conversations' || activeTab === 'requests') ? (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
             {/* Chat Header */}
             <div className="p-4 border-b border-neutral-800/60 flex items-center justify-between gap-3">

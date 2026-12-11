@@ -91,6 +91,7 @@ import {
   setMarketplaceUserBlock,
   setMarketplaceAccountBlock,
   getMarketplaceAbuseFlags,
+  getPushTokenOwner,
   resolveMarketplaceAbuseFlag,
   setMarketplaceListingFeatured,
   recordMarketplaceEngagementEvent,
@@ -529,7 +530,22 @@ function merchantCreditErrorStatus(error: unknown) {
   return 503;
 }
 
-async function getMerchantCreditSnapshot(userId: string) {
+function decodeCreditHistoryCursor(cursor: string): { createdAt: string; id: string } | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (
+      typeof parsed.createdAt !== 'string'
+      || !Number.isFinite(new Date(parsed.createdAt).getTime())
+      || typeof parsed.id !== 'string'
+      || !isUuid(parsed.id)
+    ) return null;
+    return { createdAt: parsed.createdAt, id: parsed.id };
+  } catch {
+    return null;
+  }
+}
+
+async function getMerchantCreditSnapshot(userId: string, historyCursor?: string) {
   const supabase = paystackSupabase();
   if (!supabase) throw new Error('Supabase is required for merchant credits.');
   const { data: profile, error: profileError } = await supabase
@@ -540,7 +556,7 @@ async function getMerchantCreditSnapshot(userId: string) {
   if (profileError) throw profileError;
   if (!profile) throw new Error('Merchant profile could not be loaded.');
 
-  const [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots, history] = await Promise.all([
+  const [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots] = await Promise.all([
     supabase.from('posts').select('id', { count: 'exact', head: true })
       .eq('author_id', userId).eq('status', 'published').eq('moderation_status', 'approved').is('deleted_at', null),
     supabase.from('posts').select('id').eq('author_id', userId).is('deleted_at', null),
@@ -550,12 +566,35 @@ async function getMerchantCreditSnapshot(userId: string) {
     supabase.from('merchant_credit_wallets').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('merchant_credit_bonus_lots').select('remaining_credits')
       .eq('user_id', userId).gt('expires_at', new Date().toISOString()).gt('remaining_credits', 0),
-    supabase.from('merchant_credit_ledger').select('id,action,purchased_delta,bonus_delta,audit_data,created_at')
-      .eq('user_id', userId).order('created_at', { ascending: false }).limit(50),
   ]);
-  for (const result of [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots, history]) {
+  for (const result of [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots]) {
     if (result.error) throw result.error;
   }
+
+  const decodedCursor = historyCursor ? decodeCreditHistoryCursor(historyCursor) : null;
+  if (historyCursor && !decodedCursor) {
+    throw new Error('Invalid wallet history cursor.');
+  }
+  let historyQuery = supabase.from('merchant_credit_ledger')
+    .select('id,action,purchased_delta,bonus_delta,audit_data,created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(51);
+  if (decodedCursor) {
+    historyQuery = historyQuery.or(
+      `created_at.lt.${decodedCursor.createdAt},and(created_at.eq.${decodedCursor.createdAt},id.lt.${decodedCursor.id})`,
+    );
+  }
+  const history = await historyQuery;
+  if (history.error) throw history.error;
+  const historyRows = (history.data || []).slice(0, 50);
+  const historyNextCursor = history.data && history.data.length > 50
+    ? Buffer.from(JSON.stringify({
+      createdAt: String(historyRows[historyRows.length - 1].created_at),
+      id: String(historyRows[historyRows.length - 1].id),
+    })).toString('base64url')
+    : null;
 
   const approvedCount = approvedPosts.count || 0;
   const postIds = (sellerPosts.data || []).map(item => String(item.id));
@@ -639,7 +678,7 @@ async function getMerchantCreditSnapshot(userId: string) {
       label: item.recommended ? 'Recommended' : item.best_value ? 'Best value' : undefined,
       isActive: item.active === true,
     })),
-    history: (history.data || []).map(item => {
+    history: historyRows.map(item => {
       const action = String(item.action);
       const credits = Number(item.purchased_delta || 0) + Number(item.bonus_delta || 0);
       return {
@@ -650,6 +689,7 @@ async function getMerchantCreditSnapshot(userId: string) {
         description: descriptions[action] || action.replace(/_/g, ' '),
       };
     }),
+    historyNextCursor,
     missions: (missions.data || []).map(item => {
       const missionKey = String(item.mission_key);
       const missionProgress = progressByMission.get(missionKey);
@@ -834,7 +874,16 @@ app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit:
     const isSuccessfulCharge = String(event.data?.status || '').toLowerCase() === 'success';
     const { data: payment } = await supabase.from('premium_payments').select('*').eq('reference', reference).maybeSingle();
     if (payment && payment.amount === amount && payment.currency === currency && isSuccessfulCharge) {
-      await activatePaystackPayment(reference, event.data);
+      try {
+        await activatePaystackPayment(reference, event.data);
+      } catch (error) {
+        console.error('Paystack premium webhook fulfillment failed; the provider will retry.', {
+          reference,
+          error,
+        });
+        res.status(500).json({ error: 'Premium plan fulfillment could not be completed.' });
+        return;
+      }
     }
     if (reference.startsWith('FABS-SLOT-')) {
       const { data: slotPayment } = await supabase.from('collection_slot_payments').select('*').eq('reference', reference).maybeSingle();
@@ -2280,9 +2329,21 @@ app.post('/api/push/subscribe', requireAuth, requireActiveAccount, async (req: A
   const uid = req.authUser!.uid;
   if (supabaseDataEnabled) {
     try {
+      const previousUid = await getPushTokenOwner(token);
+      await Promise.all([
+        getMessaging().subscribeToTopic(token, `user_${uid}`),
+        getMessaging().subscribeToTopic(token, 'marketplace_updates'),
+      ]);
+      if (previousUid && previousUid !== uid) {
+        await getMessaging().unsubscribeFromTopic(token, `user_${previousUid}`).catch(() => undefined);
+      }
       await savePushToken(uid, token);
       res.json({ ok: true });
     } catch (error) {
+      await Promise.all([
+        getMessaging().unsubscribeFromTopic(token, `user_${uid}`).catch(() => undefined),
+        getMessaging().unsubscribeFromTopic(token, 'marketplace_updates').catch(() => undefined),
+      ]);
       console.error('Supabase push subscription registration failed.', error);
       res.status(503).json({ error: 'Push alerts could not be enabled on this device.' });
     }
@@ -2603,6 +2664,15 @@ app.delete('/api/push/subscribe', requireAuth, requireActiveAccount, async (req:
 
   if (supabaseDataEnabled) {
     try {
+      const ownerId = await getPushTokenOwner(token);
+      if (ownerId !== req.authUser!.uid) {
+        res.status(403).json({ error: 'This push subscription belongs to another account.' });
+        return;
+      }
+      await Promise.all([
+        getMessaging().unsubscribeFromTopic(token, `user_${req.authUser!.uid}`).catch(() => undefined),
+        getMessaging().unsubscribeFromTopic(token, 'marketplace_updates').catch(() => undefined),
+      ]);
       await removePushToken(req.authUser!.uid, token);
       res.status(204).send();
     } catch (error) {
@@ -2766,6 +2836,14 @@ async function cleanupExpiredInboxRecords() {
     await deleteInboxRecordsOlderThan(cutoff);
   } finally {
     expiredInboxCleanupRunning = false;
+  }
+}
+
+function unrefTimer(timer: ReturnType<typeof setInterval>) {
+  const timerObject: unknown = timer;
+  if (typeof timerObject === 'object' && timerObject && 'unref' in timerObject) {
+    const unref = (timerObject as { unref?: unknown }).unref;
+    if (typeof unref === 'function') unref.call(timerObject);
   }
 }
 
@@ -3433,7 +3511,12 @@ app.get('/api/post-slots/usage', requireAuth, async (req: AuthenticatedRequest, 
 app.get('/api/merchant-credits', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   try {
     res.set('Cache-Control', 'private, no-store, max-age=0');
-    res.json(await getMerchantCreditSnapshot(req.authUser!.uid));
+    const cursor = typeof req.query.cursor === 'string' ? req.query.cursor.slice(0, 512) : undefined;
+    if (cursor && !decodeCreditHistoryCursor(cursor)) {
+      res.status(400).json({ error: 'The wallet history cursor is invalid.' });
+      return;
+    }
+    res.json(await getMerchantCreditSnapshot(req.authUser!.uid, cursor));
   } catch (error) {
     console.error('Merchant credit wallet could not be loaded.', error);
     res.status(503).json({ error: 'Your credit wallet is temporarily unavailable.' });
@@ -4224,7 +4307,7 @@ app.put('/api/profile', requireAuth, requireActiveAccount, async (req: Authentic
       ? await updateProfile(req.authUser!.uid, profile)
       : await upsertProfile(req.authUser!.uid, profileValues);
     const welcome = await getMessages(req.authUser!.uid);
-    if (!welcome.some(message => message.type === 'general' && message.post_title === 'Welcome to Atelier')) {
+    if (!welcome.items.some(message => message.type === 'general' && message.post_title === 'Welcome to Atelier')) {
       const profileName = String(profile.name || req.authUser!.email?.split('@')[0] || 'Atelier Member');
       await createMessage({
         sender_id: req.authUser!.uid,
@@ -7881,7 +7964,27 @@ app.post('/api/posts/:postId/rating', requireAuth, requireActiveAccount, async (
 
 app.get('/api/messages', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   if (supabaseDataEnabled) {
-    res.json(snakeToCamel(await getMessages(req.authUser!.uid)));
+    let cursor: { timestamp: string; id: string } | undefined;
+    if (typeof req.query.cursor === 'string' && req.query.cursor) {
+      try {
+        const parsed = JSON.parse(Buffer.from(req.query.cursor, 'base64url').toString('utf8')) as Record<string, unknown>;
+        if (
+          typeof parsed.timestamp !== 'string'
+          || !Number.isFinite(new Date(parsed.timestamp).getTime())
+          || typeof parsed.id !== 'string'
+          || !isUuid(parsed.id)
+        ) throw new Error('Invalid cursor.');
+        cursor = { timestamp: parsed.timestamp, id: parsed.id };
+      } catch {
+        res.status(400).json({ error: 'The mailbox cursor is invalid.' });
+        return;
+      }
+    }
+    const page = await getMessages(req.authUser!.uid, cursor);
+    res.json({
+      items: snakeToCamel(page.items),
+      nextCursor: page.nextCursor,
+    });
     return;
   }
   const [sent, received] = await Promise.all([
@@ -7889,7 +7992,7 @@ app.get('/api/messages', requireAuth, requireActiveAccount, async (req: Authenti
     firestore.collection('messages').where('recipientId', '==', req.authUser!.uid).limit(200).get(),
   ]);
   const messages = [...sent.docs, ...received.docs].map<StoredMessage>(doc => ({ id: doc.id, ...(doc.data() as Record<string, unknown>) })).sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
-  res.json(messages);
+  res.json({ items: messages, nextCursor: null });
 });
 
 app.post('/api/messages/read', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
@@ -7914,7 +8017,7 @@ app.post('/api/messages/read', requireAuth, requireActiveAccount, async (req: Au
 app.delete('/api/admin/messages/:messageId', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   if (supabaseDataEnabled) {
     const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-    const { data, error } = await supabase.from('messages').select('sender_id, sender_role').eq('id', req.params.messageId).maybeSingle();
+    const { data, error } = await supabase.from('messages').select('sender_id, sender_role, type').eq('id', req.params.messageId).maybeSingle();
     if (error) throw error;
     if (!data) {
       res.status(404).json({ error: 'Message not found.' });
@@ -7922,6 +8025,10 @@ app.delete('/api/admin/messages/:messageId', requireAuth, requireAdmin, async (r
     }
     if (data.sender_id !== req.authUser!.uid && data.sender_role !== 'admin') {
       res.status(403).json({ error: 'Administrators can only delete messages they sent or platform announcements.' });
+      return;
+    }
+    if (data.type === 'transaction') {
+      res.status(403).json({ error: 'Transaction receipts are permanent and cannot be deleted.' });
       return;
     }
     await deleteMessage(req.params.messageId);
@@ -7935,6 +8042,10 @@ app.delete('/api/admin/messages/:messageId', requireAuth, requireAdmin, async (r
     return;
   }
   const data = message.data() || {};
+  if (data.type === 'transaction') {
+    res.status(403).json({ error: 'Transaction receipts are permanent and cannot be deleted.' });
+    return;
+  }
   if (data.senderId !== req.authUser!.uid && data.senderRole !== 'admin' && data.senderId !== 'atelier-system') {
     res.status(403).json({ error: 'Administrators can only delete messages they sent or platform announcements.' });
     return;
@@ -7945,10 +8056,16 @@ app.delete('/api/admin/messages/:messageId', requireAuth, requireAdmin, async (r
 
 app.post('/api/messages', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res) => {
   const input = req.body || {};
-  if (input.senderId !== req.authUser!.uid || typeof input.recipientId !== 'string' || typeof input.content !== 'string' || !input.content.trim()) {
+  if (
+    typeof input.recipientId !== 'string'
+    || !isUuid(input.recipientId)
+    || typeof input.content !== 'string'
+    || !input.content.trim()
+  ) {
     res.status(400).json({ error: 'Invalid message.' });
     return;
   }
+  if (!await enforceAbuseLimit(req, res, 'direct_message', input.recipientId)) return;
   const recipient = await readProfile(input.recipientId);
   if (!recipient) {
     res.status(404).json({ error: 'That recipient no longer exists.' });
@@ -7963,6 +8080,7 @@ app.post('/api/messages', requireAuth, requireActiveAccount, async (req: Authent
     return;
   }
   let enquiryListingId = '';
+  let enquiryListingTitle = '';
   if (supabaseDataEnabled && typeof input.postId === 'string' && input.postId.trim()) {
     enquiryListingId = input.postId.trim();
     const listing = await getPost(enquiryListingId);
@@ -7976,17 +8094,23 @@ app.post('/api/messages', requireAuth, requireActiveAccount, async (req: Authent
       res.status(400).json({ error: 'The selected listing is not available for this enquiry.' });
       return;
     }
+    enquiryListingTitle = String(listing.title || '');
   }
   const senderProfile = await readProfile(req.authUser!.uid);
   const senderName = String(senderProfile?.name || senderProfile?.handle || senderProfile?.shopName || req.authUser!.email?.split('@')[0] || 'Atelier member').trim().slice(0, 120);
   const senderRole = req.authUser!.admin === true || senderProfile?.role === 'admin'
     ? 'admin'
     : ['buyer', 'tailor', 'fabric_seller'].includes(String(senderProfile?.role)) ? String(senderProfile?.role) : 'buyer';
+  const messageType = recipient.role === 'tailor' || recipient.role === 'fabric_seller'
+    ? (senderRole === 'buyer' ? 'client_request' : 'chat')
+    : 'chat';
   const message = {
     sender_id: req.authUser!.uid, sender_name: senderName, sender_role: senderRole,
-    recipient_id: input.recipientId, recipient_name: String(input.recipientName || '').slice(0, 120),
-    post_id: typeof input.postId === 'string' ? input.postId : '', post_title: typeof input.postTitle === 'string' ? input.postTitle.slice(0, 160) : '',
+    recipient_id: input.recipientId, recipient_name: String(recipient.name || recipient.shopName || recipient.handle || 'Atelier member').slice(0, 120),
+    post_id: enquiryListingId, post_title: enquiryListingTitle,
     content: input.content.trim().slice(0, 3000), timestamp: new Date().toISOString(), is_read: false,
+    type: messageType,
+    metadata: {},
   };
   if (supabaseDataEnabled) {
     const created = await createMessage(message);
@@ -8013,7 +8137,6 @@ app.post('/api/messages', requireAuth, requireActiveAccount, async (req: Authent
       listingId: enquiryListingId || null,
       listingTitle: message.post_title,
     });
-    void sendTopicPush(`user_${message.recipient_id}`, `New message from ${message.sender_name}`, message.content.slice(0, 180), '/', 'message');
     res.status(201).json({ id: created.id, ...message, senderId: message.sender_id, recipientId: message.recipient_id, isRead: false });
     return;
   }
@@ -8026,7 +8149,6 @@ app.post('/api/messages', requireAuth, requireActiveAccount, async (req: Authent
     listingId: message.post_id || null,
     listingTitle: message.post_title,
   });
-  void sendTopicPush(`user_${message.recipient_id}`, `New message from ${message.sender_name}`, message.content.slice(0, 180), '/', 'message');
   res.status(201).json({ id: created.id, ...message, senderId: message.sender_id, recipientId: message.recipient_id, isRead: false });
 });
 
@@ -8564,13 +8686,13 @@ app.listen(port, () => {
     };
     void cleanupStories();
     const storyCleanupTimer = setInterval(() => { void cleanupStories(); }, 60 * 1000);
-    storyCleanupTimer.unref();
+    unrefTimer(storyCleanupTimer);
     void cleanupInbox();
     const inboxCleanupTimer = setInterval(() => { void cleanupInbox(); }, 5 * 60 * 1000);
-    inboxCleanupTimer.unref();
+    unrefTimer(inboxCleanupTimer);
   }
   const trendRefreshTimer = setInterval(() => { void refreshTrends(); }, 10 * 60 * 1000);
-  trendRefreshTimer.unref();
+  unrefTimer(trendRefreshTimer);
   const reconcilePromotions = async () => {
     try {
       await reconcilePromotionExpiry();
@@ -8580,5 +8702,5 @@ app.listen(port, () => {
   };
   void reconcilePromotions();
   const promotionReconcileTimer = setInterval(() => { void reconcilePromotions(); }, 5 * 60 * 1000);
-  promotionReconcileTimer.unref();
+  unrefTimer(promotionReconcileTimer);
 });

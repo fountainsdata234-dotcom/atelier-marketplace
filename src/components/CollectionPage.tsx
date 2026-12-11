@@ -330,7 +330,11 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-neutral-400">{sellerCollections.length}/{sellerCollectionLimit} collection{sellerCollections.length === 1 ? '' : 's'} published</span>
-              <span className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-300">Publishing costs 10 credits</span>
+              <span className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-300">
+                {Number(currentUser?.promotionCollectionSlots || 0) > 0
+                  ? `${currentUser.promotionCollectionSlots} included collection publication${currentUser.promotionCollectionSlots === 1 ? '' : 's'} remaining`
+                  : 'Publishing costs 10 credits'}
+              </span>
             </div>
           </div>
 

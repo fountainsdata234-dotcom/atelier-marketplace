@@ -1302,7 +1302,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                   <Sparkles className="h-4 w-4 text-amber-400" />
                   <h2 className="text-xl font-serif font-bold">Get More Eyes on Your Atelier</h2>
                 </div>
-                <p className={`mt-1 text-xs ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>Choose how long you want the same premium promotion package to work for your business.</p>
+                <p className={`mt-1 text-xs ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>Choose a promotion tier. Every plan adds purchased credits and activates the full promotion benefits immediately after verified payment.</p>
               </div>
             </div>
             {currentUser.isPromoted && currentUser.promotionExpiresAt && (
@@ -1328,7 +1328,8 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                         <li>• Your merchant profile appears in the promoted-sellers rail.</li>
                         <li>• A “Promoted” badge appears on your listings and profile.</li>
                         <li>• Share 24-hour photo and video stories.</li>
-                        <li>• Get 10 collection slots, plus any slots you purchase.</li>
+                        <li>• Publish up to 10 seller collections.</li>
+                        <li>• Receive <strong className="text-amber-300">{terms?.credits.toLocaleString()} purchased credits</strong> for listings, collections, stories, and boosts.</li>
                       </ul>
                     </div>
 
