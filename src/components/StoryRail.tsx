@@ -130,9 +130,8 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
   }, [stories, currentUser?.id, currentUser?.role]);
 
   const canAddStory = currentUser?.role === 'admin'
-    || ((currentUser?.role === 'tailor' || currentUser?.role === 'fabric_seller')
-      && currentUser.isPromoted
-      && (!currentUser.promotionExpiresAt || new Date(currentUser.promotionExpiresAt).getTime() > Date.now()));
+    || currentUser?.role === 'tailor'
+    || currentUser?.role === 'fabric_seller';
   const activeIndex = activeTailorId ? groupedStories.findIndex(([tailorId]) => tailorId === activeTailorId) : -1;
   const activeStories = activeTailorId ? groupedStories.find(([tailorId]) => tailorId === activeTailorId)?.[1] || [] : [];
   useEffect(() => {
@@ -276,8 +275,8 @@ export function StoryRail({ users, currentUser, isDarkMode, onOpenPlans, onSelec
             <button
               type="button"
               onClick={() => canAddStory ? storyFileInputRef.current?.click() : onOpenPlans()}
-              aria-label={canAddStory ? 'Post a story' : 'Post a story; promotion required'}
-              title={canAddStory ? 'Post a story' : 'A promotion plan is required to post a story'}
+              aria-label={canAddStory ? 'Post a story for 2 credits' : 'Post a story'}
+              title={canAddStory ? 'Publishing a story costs 2 credits' : 'Sign in as a merchant to post a story'}
               className={`shrink-0 rounded-full px-3 py-1.5 text-[10px] font-extrabold ${canAddStory ? 'bg-gradient-to-r from-amber-300 to-orange-500 text-neutral-950' : 'border border-amber-400/40 text-amber-500'}`}
             >
               {canAddStory ? <Plus className="mr-1 inline h-3 w-3" strokeWidth={3} /> : <LockKeyhole className="mr-1 inline h-3 w-3" />}

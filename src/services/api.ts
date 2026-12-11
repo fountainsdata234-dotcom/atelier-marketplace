@@ -23,6 +23,41 @@ export interface StoryUploadAsset {
   mediaType: 'image' | 'video';
 }
 
+export interface MerchantCreditPackage {
+  id: string;
+  name: string;
+  priceNgn: number;
+  credits: number;
+  label?: string;
+  isActive: boolean;
+}
+
+export interface MerchantCreditMission {
+  id: string;
+  name: string;
+  description: string;
+  rewardCredits: number;
+  progress: number;
+  target: number;
+  status: 'available' | 'in_progress' | 'claimable' | 'claimed';
+}
+
+export interface MerchantCreditSnapshot {
+  listingUsage: {
+    used: number;
+    freeSlots: number;
+    remainingFreeSlots: number;
+  };
+  wallet: {
+    purchasedCredits: number;
+    bonusCredits: number;
+    totalCredits: number;
+  };
+  packages: MerchantCreditPackage[];
+  history: Array<{ id: string; action: string; credits: number; createdAt: string; description: string }>;
+  missions: MerchantCreditMission[];
+}
+
 function ensureAdminAiRoutes() {
   if (!adminAiRoutesReady) {
     adminAiRoutesReady = request<User[]>('/api/admin/users')
@@ -229,6 +264,7 @@ export const api = {
   publishStory: (asset: StoryUploadAsset, caption = '') =>
     request<TailorStory>('/api/stories', {
       method: 'POST',
+      headers: { 'X-Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({
         mediaUrl: asset.url,
         cloudinaryPublicId: asset.publicId,
@@ -255,6 +291,22 @@ export const api = {
     body: JSON.stringify({ planId }),
   }),
   verifyPaystackPayment: (reference: string) => request<{ status: string; isPromoted?: boolean; expiresAt?: string }>(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`),
+  getMerchantCredits: () => request<MerchantCreditSnapshot>('/api/merchant-credits', { cache: 'no-store' }),
+  initializeMerchantCreditPurchase: (packageId: string) => request<{ authorizationUrl: string; reference: string }>('/api/merchant-credits/purchases/initialize', {
+    method: 'POST',
+    cache: 'no-store',
+    body: JSON.stringify({ packageId }),
+  }),
+  verifyMerchantCreditPurchase: (reference: string) => request<{ status: 'successful' | 'pending'; credits?: number }>(`/api/merchant-credits/purchases/verify?reference=${encodeURIComponent(reference)}`),
+  claimMerchantCreditMission: (missionId: string) => request<{ creditsAwarded: number; alreadyClaimed?: boolean }>(
+    `/api/merchant-credits/missions/${encodeURIComponent(missionId)}/claim`,
+    { method: 'POST', headers: { 'X-Idempotency-Key': crypto.randomUUID() } },
+  ),
+  boostMerchantListing: (postId: string) => request<{ postId: string; boostedForHours: number }>('/api/merchant-credits/actions/boost', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ postId }),
+  }),
   getPostSlotUsage: () => request<PostSlotUsage>('/api/post-slots/usage'),
   initializePostSlotPayment: (quantity: number) => request<{ authorizationUrl: string; reference: string }>('/api/post-slots/initialize', {
     method: 'POST',
@@ -325,13 +377,32 @@ export const api = {
       analytics?: Array<{ label: string; endpoint: string; available: boolean; data?: unknown; details?: string }>;
     }>;
   }>('/api/admin/telemetry/providers', { cache: 'no-store' }),
+  getMerchantCreditAdminConfig: () => request<{
+    packages: Array<{ package_key: string; display_name: string; price_kobo: number; credits: number; recommended: boolean; best_value: boolean; active: boolean; sort_order: number }>;
+    costs: Array<{ action: string; credits: number; active: boolean }>;
+    bonusGrants: Array<{ id: string; user_id: string; purchased_delta: number; bonus_delta: number; audit_data: Record<string, unknown>; created_at: string }>;
+  }>('/api/admin/merchant-credits/config', { cache: 'no-store' }),
+  saveMerchantCreditPackages: (packages: Array<{ packageKey: string; displayName: string; priceKobo: number; credits: number; recommended: boolean; bestValue: boolean; active: boolean; sortOrder: number }>) =>
+    request<void>('/api/admin/merchant-credits/packages', { method: 'PUT', body: JSON.stringify({ packages }) }),
+  saveMerchantCreditActionCosts: (costs: Array<{ action: string; credits: number; active: boolean }>) =>
+    request<void>('/api/admin/merchant-credits/action-costs', { method: 'PUT', body: JSON.stringify({ costs }) }),
+  grantMerchantCreditBonus: (grant: { userId: string; credits: number; reason: string; expiresAt: string }) =>
+    request<{ operation_id: string; already_processed: boolean }>('/api/admin/merchant-credits/bonus-grants', {
+      method: 'POST',
+      headers: { 'X-Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify(grant),
+    }),
   getProfile: () => request<Partial<User>>('/api/profile'),
   getSellerCollections: () => request<SellerCollection[]>('/api/seller-collections'),
   getPublicSellerCollections: () => request<SellerCollection[]>('/api/public/seller-collections'),
   getPublicSellerCollection: (handle: string, collectionId: string) => request<PublicSellerCollection>(
     `/api/public/share/collections/${encodeURIComponent(handle)}/${encodeURIComponent(collectionId)}`,
   ),
-  saveSellerCollection: (collection: Pick<SellerCollection, 'title' | 'description' | 'imageUrls'>) => request<SellerCollection>('/api/seller-collections', { method: 'POST', body: JSON.stringify(collection) }),
+  saveSellerCollection: (collection: Pick<SellerCollection, 'title' | 'description' | 'imageUrls'>) => request<SellerCollection>('/api/seller-collections', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(collection),
+  }),
   deleteSellerCollection: (collectionId: string) => request<void>(`/api/seller-collections/${encodeURIComponent(collectionId)}`, { method: 'DELETE' }),
   getMarketplaceStyleReferences: (offset = 0, limit = 15) => request<MarketplaceStyleReferencePage>(
     `/api/marketplace/style-references?offset=${encodeURIComponent(String(offset))}&limit=${encodeURIComponent(String(limit))}`,
@@ -593,8 +664,16 @@ export const api = {
   getListingReports: () => request<ListingReport[]>('/api/admin/listing-reports'),
   updateListingReport: (reportId: string, status: 'reviewed' | 'dismissed', reason: string) => request<void>(`/api/admin/listing-reports/${reportId}`, { method: 'PATCH', body: JSON.stringify({ status, reason }) }),
   saveProfile: (profile: Partial<User>) => request<User>('/api/profile', { method: 'PUT', body: JSON.stringify(profile) }),
-  createPost: (post: Omit<ClothPost, 'id' | 'likes' | 'saves' | 'createdAt'> & { intent?: 'draft' | 'publish' }) => request<ClothPost>('/api/posts', { method: 'POST', body: JSON.stringify(post) }),
-  updateListing: (listingId: string, post: Partial<ClothPost> & { intent?: 'draft' | 'publish' }) => request<ClothPost>(`/api/posts/${listingId}`, { method: 'PUT', body: JSON.stringify(post) }),
+  createPost: (post: Omit<ClothPost, 'id' | 'likes' | 'saves' | 'createdAt'> & { intent?: 'draft' | 'publish' }) => request<ClothPost>('/api/posts', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(post),
+  }),
+  updateListing: (listingId: string, post: Partial<ClothPost> & { intent?: 'draft' | 'publish' }) => request<ClothPost>(`/api/posts/${listingId}`, {
+    method: 'PUT',
+    headers: post.intent === 'publish' ? { 'X-Idempotency-Key': crypto.randomUUID() } : undefined,
+    body: JSON.stringify(post),
+  }),
   setListingStatus: (listingId: string, action: 'publish' | 'pause' | 'archive' | 'sold_out') => request<ClothPost>(`/api/posts/${listingId}/status`, { method: 'PATCH', body: JSON.stringify({ action }) }),
   moderateListing: (listingId: string, decision: 'approve' | 'reject', reason?: string) => request<ClothPost>(`/api/admin/listings/${listingId}/moderation`, { method: 'PATCH', body: JSON.stringify({ decision, reason }) }),
   reportListing: (listingId: string, reason: string, details?: string) => request<{ ok: boolean }>(`/api/posts/${listingId}/report`, { method: 'POST', body: JSON.stringify({ reason, details }) }),

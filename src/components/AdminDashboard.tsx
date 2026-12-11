@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Shield, Users, UserPlus, UserX, Ban, CheckCircle2, MessageSquare, Send, Edit3, Save, Phone, Clock, DollarSign, Bot, Scissors, Trash2, Search, X, Flag, Activity, Database, Cloud, Gauge, Camera, LoaderCircle } from 'lucide-react';
+import { Shield, Users, UserPlus, UserX, Ban, CheckCircle2, MessageSquare, Send, Edit3, Save, Phone, Clock, DollarSign, Bot, Scissors, Trash2, Search, X, Flag, Activity, Database, Cloud, Gauge, Camera, LoaderCircle, Coins } from 'lucide-react';
 import { User, ClothPost, AdminActivityLogFilters, AdminActivityLogPage, AdminPromoPlan, BroadcastMessage, ListingReport, MarketplaceAbuseFlag, MarketplaceStyleReferencePage } from '../types';
 import { storageService } from '../services/storage';
 import { api } from '../services/api';
@@ -67,7 +67,7 @@ interface AdminDashboardProps {
   onNavigate: (view: string) => void;
   onCloseLumina: () => void;
   isLuminaPage?: boolean;
-  initialTab?: 'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'activity' | 'promo_plans' | 'broadcast' | 'admins' | 'ai';
+  initialTab?: 'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'activity' | 'promo_plans' | 'credits' | 'broadcast' | 'admins' | 'ai';
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -111,7 +111,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [planSaveStatus, setPlanSaveStatus] = useState<string | null>(null);
 
   // Admin workspace tab state.
-  const [activeTab, setActiveTab] = useState<'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'activity' | 'promo_plans' | 'broadcast' | 'admins' | 'ai'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'sellers' | 'posts' | 'style_references' | 'moderation' | 'reports' | 'abuse' | 'activity' | 'promo_plans' | 'credits' | 'broadcast' | 'admins' | 'ai'>(initialTab);
+  const [creditConfig, setCreditConfig] = useState<Awaited<ReturnType<typeof api.getMerchantCreditAdminConfig>> | null>(null);
+  const [creditConfigLoading, setCreditConfigLoading] = useState(false);
+  const [creditConfigStatus, setCreditConfigStatus] = useState<string | null>(null);
+  const [bonusGrant, setBonusGrant] = useState({ userId: '', credits: '50', reason: '', expiresAt: '' });
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
   const [aiActionId, setAiActionId] = useState<string | null>(null);
@@ -197,6 +201,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     if (initialTab) setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'credits' || !isSuperAdmin) return;
+    let active = true;
+    setCreditConfigLoading(true);
+    setCreditConfigStatus(null);
+    void api.getMerchantCreditAdminConfig()
+      .then(config => { if (active) setCreditConfig(config); })
+      .catch(error => {
+        if (active) setCreditConfigStatus(safeCustomerErrorMessage(error, 'Credit configuration could not be loaded.'));
+      })
+      .finally(() => { if (active) setCreditConfigLoading(false); });
+    return () => { active = false; };
+  }, [activeTab, isSuperAdmin]);
 
   useEffect(() => {
     if (activeTab !== 'style_references') return;
@@ -884,6 +902,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setTimeout(() => setPlanSaveStatus(null), 4000);
   };
 
+  const handleSaveCreditConfig = async () => {
+    if (!creditConfig) return;
+    setCreditConfigStatus('Saving merchant credit configuration…');
+    try {
+      await Promise.all([
+        api.saveMerchantCreditPackages(creditConfig.packages.map(item => ({
+          packageKey: item.package_key,
+          displayName: item.display_name,
+          priceKobo: Number(item.price_kobo),
+          credits: Number(item.credits),
+          recommended: item.recommended,
+          bestValue: item.best_value,
+          active: item.active,
+          sortOrder: Number(item.sort_order),
+        }))),
+        api.saveMerchantCreditActionCosts(creditConfig.costs.map(item => ({
+          action: item.action,
+          credits: Number(item.credits),
+          active: item.active,
+        }))),
+      ]);
+      setCreditConfigStatus('Credit packages and action costs saved.');
+    } catch (error) {
+      setCreditConfigStatus(safeCustomerErrorMessage(error, 'Credit configuration could not be saved.'));
+    }
+  };
+
+  const handleGrantBonusCredits = async () => {
+    const credits = Number(bonusGrant.credits);
+    if (!bonusGrant.userId.trim() || !Number.isInteger(credits) || credits <= 0 || !bonusGrant.reason.trim() || !bonusGrant.expiresAt) {
+      setCreditConfigStatus('Provide a merchant ID, positive credit amount, reason and expiry date.');
+      return;
+    }
+    setCreditConfigStatus('Granting bonus credits…');
+    try {
+      await api.grantMerchantCreditBonus({
+        userId: bonusGrant.userId.trim(),
+        credits,
+        reason: bonusGrant.reason.trim(),
+        expiresAt: new Date(bonusGrant.expiresAt).toISOString(),
+      });
+      setCreditConfigStatus('Bonus credits granted and recorded in the audit ledger.');
+      setBonusGrant({ userId: '', credits: '50', reason: '', expiresAt: '' });
+      setCreditConfig(await api.getMerchantCreditAdminConfig());
+    } catch (error) {
+      setCreditConfigStatus(safeCustomerErrorMessage(error, 'Bonus credits could not be granted.'));
+    }
+  };
+
   // Delete Post as Admin
   const handleDeletePost = async (postId: string) => {
     if (!window.confirm('Delete this post from the marketplace as administrator?')) return;
@@ -1080,6 +1147,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             Promotion Plan Templates (3 Cards)
           </button>
+
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('credits')}
+              className={`px-3.5 py-2 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'credits'
+                  ? 'bg-amber-500 text-neutral-950 font-semibold shadow'
+                  : 'bg-neutral-800/40 text-neutral-400 hover:text-white'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5"><Coins className="h-3.5 w-3.5" /> Merchant credits</span>
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('broadcast')}
@@ -1707,6 +1788,202 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               );
             })}
           </div>
+        </section>
+      )}
+
+      {activeTab === 'credits' && isSuperAdmin && (
+        <section className={`p-6 sm:p-8 rounded-3xl border transition-colors ${
+          isDarkMode ? 'bg-[#121316] border-neutral-800' : 'bg-white border-neutral-200 shadow-sm'
+        }`}>
+          <div className="mb-6 flex flex-col gap-3 border-b border-neutral-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-serif text-xl font-bold">Merchant credit economy</h2>
+              <p className={`text-xs ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
+                Configure Paystack packages and action costs. Bonus grants require a reason and are recorded in the append-only ledger.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSaveCreditConfig()}
+              disabled={!creditConfig || creditConfigLoading}
+              className="inline-flex items-center gap-2 self-start rounded-xl bg-amber-400 px-5 py-2.5 text-xs font-semibold text-neutral-950 disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" /> Save economy settings
+            </button>
+          </div>
+
+          {creditConfigStatus && (
+            <div className="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-300">
+              {creditConfigStatus}
+            </div>
+          )}
+
+          {creditConfigLoading && <p className="text-xs text-neutral-400">Loading merchant credit configuration…</p>}
+          {creditConfig && (
+            <div className="space-y-8">
+              <div>
+                <h3 className="mb-3 text-sm font-semibold">Credit packages</h3>
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {creditConfig.packages.map((item, index) => (
+                    <div key={item.package_key} className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-[10px] text-neutral-400">
+                          Package name
+                          <input
+                            value={item.display_name}
+                            onChange={event => setCreditConfig(current => current ? {
+                              ...current,
+                              packages: current.packages.map((entry, entryIndex) => entryIndex === index
+                                ? { ...entry, display_name: event.target.value }
+                                : entry),
+                            } : current)}
+                            className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs text-white"
+                          />
+                        </label>
+                        <label className="text-[10px] text-neutral-400">
+                          Price (NGN)
+                          <input
+                            type="number"
+                            min="1"
+                            value={item.price_kobo / 100}
+                            onChange={event => setCreditConfig(current => current ? {
+                              ...current,
+                              packages: current.packages.map((entry, entryIndex) => entryIndex === index
+                                ? { ...entry, price_kobo: Math.max(0, Number(event.target.value) * 100) }
+                                : entry),
+                            } : current)}
+                            className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs text-white"
+                          />
+                        </label>
+                        <label className="text-[10px] text-neutral-400">
+                          Credits
+                          <input
+                            type="number"
+                            min="1"
+                            value={item.credits}
+                            onChange={event => setCreditConfig(current => current ? {
+                              ...current,
+                              packages: current.packages.map((entry, entryIndex) => entryIndex === index
+                                ? { ...entry, credits: Number(event.target.value) }
+                                : entry),
+                            } : current)}
+                            className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs text-white"
+                          />
+                        </label>
+                        <div className="flex items-end gap-4 text-[10px] text-neutral-300">
+                          <label className="inline-flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={item.recommended}
+                              onChange={event => setCreditConfig(current => current ? {
+                                ...current,
+                                packages: current.packages.map((entry, entryIndex) => entryIndex === index
+                                  ? { ...entry, recommended: event.target.checked }
+                                  : entry),
+                              } : current)}
+                            /> Recommended
+                          </label>
+                          <label className="inline-flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={item.active}
+                              onChange={event => setCreditConfig(current => current ? {
+                                ...current,
+                                packages: current.packages.map((entry, entryIndex) => entryIndex === index
+                                  ? { ...entry, active: event.target.checked }
+                                  : entry),
+                              } : current)}
+                            /> Active
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="mb-3 text-sm font-semibold">Action costs</h3>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {creditConfig.costs.map((item, index) => (
+                    <label key={item.action} className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-3 text-[10px] text-neutral-400">
+                      {item.action.replace(/_/g, ' ')}
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.credits}
+                        onChange={event => setCreditConfig(current => current ? {
+                          ...current,
+                          costs: current.costs.map((entry, entryIndex) => entryIndex === index
+                            ? { ...entry, credits: Number(event.target.value) }
+                            : entry),
+                        } : current)}
+                        className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs text-white"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4">
+                  <h3 className="text-sm font-semibold">Reasoned bonus grant</h3>
+                  <p className="mt-1 text-[11px] text-neutral-400">Bonus credits expire and never modify purchased credit balances.</p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <input
+                      value={bonusGrant.userId}
+                      onChange={event => setBonusGrant(current => ({ ...current, userId: event.target.value }))}
+                      placeholder="Merchant user UUID"
+                      className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      value={bonusGrant.credits}
+                      onChange={event => setBonusGrant(current => ({ ...current, credits: event.target.value }))}
+                      placeholder="Credits"
+                      className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="datetime-local"
+                      value={bonusGrant.expiresAt}
+                      onChange={event => setBonusGrant(current => ({ ...current, expiresAt: event.target.value }))}
+                      className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs"
+                    />
+                    <input
+                      value={bonusGrant.reason}
+                      onChange={event => setBonusGrant(current => ({ ...current, reason: event.target.value }))}
+                      placeholder="Required audit reason"
+                      className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleGrantBonusCredits()}
+                    className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-300"
+                  >
+                    Grant expiring bonus
+                  </button>
+                </div>
+
+                <div className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4">
+                  <h3 className="text-sm font-semibold">Recent bonus audit</h3>
+                  <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+                    {creditConfig.bonusGrants.length ? creditConfig.bonusGrants.map(grant => (
+                      <div key={grant.id} className="rounded-lg border border-neutral-800 bg-neutral-950/40 p-3 text-[11px]">
+                        <div className="flex justify-between gap-3">
+                          <span className="font-mono text-neutral-300">{grant.user_id}</span>
+                          <span className="font-bold text-amber-300">+{grant.bonus_delta}</span>
+                        </div>
+                        <p className="mt-1 text-neutral-400">{String(grant.audit_data.reason || 'No reason recorded')}</p>
+                        <p className="mt-1 text-[10px] text-neutral-500">{new Date(grant.created_at).toLocaleString()}</p>
+                      </div>
+                    )) : <p className="text-xs text-neutral-500">No bonus grants have been recorded.</p>}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
