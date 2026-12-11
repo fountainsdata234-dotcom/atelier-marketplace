@@ -44,11 +44,6 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
   const [uploadQueue, setUploadQueue] = useState<CollectionUploadItem[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [deletingCollectionId, setDeletingCollectionId] = useState<string | null>(null);
-  const [buyingSlot, setBuyingSlot] = useState(false);
-  const [collectionSlotPurchaseSuccess, setCollectionSlotPurchaseSuccess] = useState(false);
-  const [purchasedCollectionSlots, setPurchasedCollectionSlots] = useState(
-    Math.min(28, Math.max(0, Number(currentUser?.collectionSlotsPurchased || 0))),
-  );
   const [draftOwnerId, setDraftOwnerId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -164,30 +159,6 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
     };
   }, [currentUser?.id]);
 
-  useEffect(() => {
-    setPurchasedCollectionSlots(Math.min(28, Math.max(0, Number(currentUser?.collectionSlotsPurchased || 0))));
-  }, [currentUser?.id, currentUser?.collectionSlotsPurchased]);
-
-  useEffect(() => {
-    const reference = new URLSearchParams(window.location.search).get('reference') || new URLSearchParams(window.location.search).get('trxref');
-    if (!reference?.startsWith('FABS-SLOT-')) return;
-    setBuyingSlot(true);
-    void api.verifyCollectionSlotPayment(reference)
-      .then(result => {
-        setPurchasedCollectionSlots(result.purchasedSlots);
-        const updatedUser = storageService.updateUser(currentUser?.id || '', { collectionSlotsPurchased: result.purchasedSlots });
-        if (updatedUser) window.dispatchEvent(new CustomEvent('atelier_auth_changed', { detail: updatedUser }));
-        setCollectionSlotPurchaseSuccess(true);
-        setCollectionStatus('Collection slot purchased permanently.');
-        const url = new URL(window.location.href);
-        url.searchParams.delete('reference');
-        url.searchParams.delete('trxref');
-        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-      })
-      .catch(error => setCollectionStatus(safeCustomerErrorMessage(error, 'The collection slot payment could not be verified.')))
-      .finally(() => setBuyingSlot(false));
-  }, [currentUser?.id]);
-
   const collectionLimit = currentUser?.isPromoted ? 50 : collectionState.unlockedSlots;
   const canAddMore = savedPhotos.length < collectionLimit;
 
@@ -213,9 +184,7 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
   }), [savedPhotos.length, collectionLimit, currentUser]);
 
   const canCreateSellerCollection = currentUser?.role === 'tailor' || currentUser?.role === 'fabric_seller';
-  const promotionActive = currentUser?.isPromoted === true
-    && (!currentUser.promotionExpiresAt || new Date(currentUser.promotionExpiresAt).getTime() > Date.now());
-  const sellerCollectionLimit = Math.min(30, (promotionActive ? 10 : 2) + purchasedCollectionSlots);
+  const sellerCollectionLimit = 30;
   const addCollectionImage = () => setCollectionImages(images => images.length >= 12 ? images : [...images, '']);
   const updateCollectionImage = (index: number, value: string) => setCollectionImages(images => images.map((image, imageIndex) => imageIndex === index ? value : image));
   const removeCollectionImage = (index: number) => setCollectionImages(images => images.filter((_, imageIndex) => imageIndex !== index));
@@ -295,7 +264,7 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
       return;
     }
     if (sellerCollections.length >= sellerCollectionLimit) {
-      setCollectionStatus(sellerCollectionLimit >= 30 ? 'You have reached the 30 collection maximum.' : 'Buy an additional permanent collection slot or remove a collection first.');
+      setCollectionStatus('You have reached the 30 collection maximum. Delete a collection before publishing another.');
       return;
     }
     try {
@@ -334,18 +303,6 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
     }
   };
 
-  const buyCollectionSlot = async () => {
-    setBuyingSlot(true);
-    setCollectionSlotPurchaseSuccess(false);
-    try {
-      const result = await api.initializeCollectionSlotPayment();
-      window.location.assign(result.authorizationUrl);
-    } catch (error) {
-      setCollectionStatus(safeCustomerErrorMessage(error, 'The collection slot payment could not be started.'));
-      setBuyingSlot(false);
-    }
-  };
-
   const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragActive(false);
@@ -373,11 +330,7 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-neutral-400">{sellerCollections.length}/{sellerCollectionLimit} collection{sellerCollections.length === 1 ? '' : 's'} published</span>
-              {sellerCollectionLimit < 30 && (
-                <button type="button" onClick={() => void buyCollectionSlot()} disabled={buyingSlot} className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-300 disabled:opacity-50">
-                  {buyingSlot ? 'Opening checkout...' : 'Buy 1 slot — ₦500'}
-                </button>
-              )}
+              <span className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-300">Publishing costs 10 credits</span>
             </div>
           </div>
 
@@ -386,21 +339,6 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
               <input value={collectionTitle} onChange={event => setCollectionTitle(event.target.value)} placeholder="Collection name, e.g. The Indigo Edit" className="w-full rounded-xl border border-neutral-700 bg-neutral-900/40 px-3.5 py-3 text-xs focus:border-amber-500 focus:outline-none" />
               <textarea value={collectionDescription} onChange={event => setCollectionDescription(event.target.value)} rows={4} placeholder="Describe the story, fabric, or occasion behind this edit." className="w-full rounded-xl border border-neutral-700 bg-neutral-900/40 p-3 text-xs focus:border-amber-500 focus:outline-none" />
               {collectionStatus && <p className="text-xs text-amber-400">{collectionStatus}</p>}
-              <AnimatePresence>
-                {collectionSlotPurchaseSuccess && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    className="flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-2.5 text-xs text-emerald-200"
-                  >
-                    <motion.span initial={{ scale: 0.4, rotate: -30 }} animate={{ scale: [0.4, 1.15, 1], rotate: 0 }} transition={{ duration: 0.45 }}>
-                      <CheckCircle2 className="h-4 w-4" />
-                    </motion.span>
-                    <span>Collection slot activated. You can publish your next collection.</span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
               <button type="submit" disabled={sellerCollections.length >= sellerCollectionLimit || isUploading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-3 text-xs font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" /> {isUploading ? 'Uploading...' : 'Publish collection'}</button>
             </div>
             <div className="space-y-3">
@@ -511,7 +449,6 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({ currentUser, isD
                     </a>
                   )}
                 </div>
-                {index >= sellerCollectionLimit && <p className="mt-1 text-[10px] font-bold text-red-400">Disabled until promotion or more slots are purchased.</p>}
               </div>
             </article>;
             })}

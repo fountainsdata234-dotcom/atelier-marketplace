@@ -32,9 +32,7 @@ import {
 } from '../src/utils/collectionIndexing.js';
 import {
   FREE_POST_SLOTS,
-  MAX_POST_SLOTS_PER_PURCHASE,
   PROMOTION_PLANS,
-  getPostSlotPurchaseAmount,
 } from '../src/utils/monetization.js';
 import {
   MAX_IMAGE_UPLOAD_BYTES,
@@ -48,8 +46,6 @@ import {
   createFabricRequest,
   createMessage,
   createNotifications,
-  createPostWithUser,
-  createSellerCollection,
   deleteSellerCollection,
   createListingReport,
   deleteInboxRecordsOlderThan,
@@ -146,7 +142,6 @@ import {
   updateProfile,
   upsertProfile,
   listActiveStories,
-  createStory,
   deleteStory,
   listExpiredStories,
   deleteExpiredStoriesByIds,
@@ -520,20 +515,170 @@ async function getPostSlotUsage(userId: string) {
   };
 }
 
+function getIdempotencyKey(req: AuthenticatedRequest, prefix: string) {
+  const supplied = String(req.header('x-idempotency-key') || '').trim().slice(0, 120);
+  return supplied ? `${prefix}:${supplied}` : `${prefix}:${randomUUID()}`;
+}
+
+function merchantCreditErrorStatus(error: unknown) {
+  if (!error || typeof error !== 'object') return 503;
+  const details = error as { code?: unknown; message?: unknown; details?: unknown };
+  const text = `${String(details.message || '')} ${String(details.details || '')}`.toLowerCase();
+  if (details.code === 'P0001' || text.includes('insufficient merchant credits')) return 409;
+  if (details.code === '22023' || details.code === '42501' || details.code === 'P0002') return 400;
+  return 503;
+}
+
+async function getMerchantCreditSnapshot(userId: string) {
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required for merchant credits.');
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('id,name,phone,shop_name,bio,handle,avatar_url,location,followers')
+    .eq('id', userId)
+    .maybeSingle();
+  if (profileError) throw profileError;
+  if (!profile) throw new Error('Merchant profile could not be loaded.');
+
+  const [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots, history] = await Promise.all([
+    supabase.from('posts').select('id', { count: 'exact', head: true })
+      .eq('author_id', userId).eq('status', 'published').eq('moderation_status', 'approved').is('deleted_at', null),
+    supabase.from('posts').select('id').eq('author_id', userId).is('deleted_at', null),
+    supabase.from('merchant_credit_packages').select('*').eq('active', true).order('sort_order'),
+    supabase.from('merchant_credit_missions').select('*').eq('active', true).order('mission_key'),
+    supabase.from('merchant_credit_mission_claims').select('mission_key').eq('user_id', userId),
+    supabase.from('merchant_credit_wallets').select('*').eq('user_id', userId).maybeSingle(),
+    supabase.from('merchant_credit_bonus_lots').select('remaining_credits')
+      .eq('user_id', userId).gt('expires_at', new Date().toISOString()).gt('remaining_credits', 0),
+    supabase.from('merchant_credit_ledger').select('id,action,purchased_delta,bonus_delta,audit_data,created_at')
+      .eq('user_id', userId).order('created_at', { ascending: false }).limit(50),
+  ]);
+  for (const result of [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots, history]) {
+    if (result.error) throw result.error;
+  }
+
+  const approvedCount = approvedPosts.count || 0;
+  const postIds = (sellerPosts.data || []).map(item => String(item.id));
+  const savesResult = postIds.length
+    ? await supabase.from('post_saves').select('post_id', { count: 'exact', head: true }).in('post_id', postIds)
+    : { count: 0, error: null };
+  if (savesResult.error) throw savesResult.error;
+
+  const location = profile.location && typeof profile.location === 'object'
+    ? profile.location as Record<string, unknown>
+    : {};
+  const progressValues: Array<[string, number]> = [
+    ['profile_completion', [
+      profile.name,
+      profile.phone,
+      profile.shop_name,
+      profile.bio,
+      profile.handle,
+      profile.avatar_url,
+      location.state,
+      location.city,
+    ].every(value => typeof value === 'string' && value.trim().length > 0) ? 1 : 0],
+    ['five_approved_products', approvedCount],
+    ['twenty_genuine_followers', Array.isArray(profile.followers) ? profile.followers.length : 0],
+    ['ten_genuine_saves', savesResult.count || 0],
+    ['portfolio_quality', approvedCount >= 3 && Boolean(profile.bio && profile.avatar_url && profile.handle) ? 1 : 0],
+    ['verification', location.verification_status === 'seller_confirmed' ? 1 : 0],
+  ];
+  const progressWrites = await Promise.all(progressValues.map(([missionKey, progressValue]) =>
+    supabase.rpc('record_merchant_mission_progress', {
+      p_user_id: userId,
+      p_mission_key: missionKey,
+      p_progress_value: progressValue,
+    })
+  ));
+  const progressWriteError = progressWrites.find(result => result.error)?.error;
+  if (progressWriteError) throw progressWriteError;
+
+  const [progress, refreshedClaims] = await Promise.all([
+    supabase.from('merchant_credit_mission_progress').select('*').eq('user_id', userId),
+    supabase.from('merchant_credit_mission_claims').select('mission_key').eq('user_id', userId),
+  ]);
+  if (progress.error) throw progress.error;
+  if (refreshedClaims.error) throw refreshedClaims.error;
+
+  const purchasedCredits = Number(wallet.data?.purchased_credits || 0);
+  const bonusCredits = (bonusLots.data || []).reduce(
+    (total, lot) => total + Number(lot.remaining_credits || 0),
+    0,
+  );
+  const claimedKeys = new Set((refreshedClaims.data || []).map(item => String(item.mission_key)));
+  const progressByMission = new Map((progress.data || []).map(item => [String(item.mission_key), item]));
+  const descriptions: Record<string, string> = {
+    credit_purchase: 'Credit package purchased',
+    legacy_post_slots: 'Legacy post slots converted',
+    legacy_collection_slots: 'Legacy collection slots converted',
+    mission_reward: 'Mission reward',
+    admin_bonus_grant: 'Bonus credits awarded',
+    product_post_create: 'Product publication',
+    product_draft_publish: 'Draft publication',
+    collection_creation: 'Collection creation',
+    story_creation: 'Story creation',
+  };
+
+  return {
+    listingUsage: {
+      used: approvedCount,
+      freeSlots: 10,
+      remainingFreeSlots: Math.max(0, 10 - approvedCount),
+    },
+    wallet: {
+      purchasedCredits,
+      bonusCredits,
+      totalCredits: purchasedCredits + bonusCredits,
+    },
+    packages: (packages.data || []).map(item => ({
+      id: String(item.package_key),
+      name: String(item.display_name),
+      priceNgn: Number(item.price_kobo) / 100,
+      credits: Number(item.credits),
+      label: item.recommended ? 'Recommended' : item.best_value ? 'Best value' : undefined,
+      isActive: item.active === true,
+    })),
+    history: (history.data || []).map(item => {
+      const action = String(item.action);
+      const credits = Number(item.purchased_delta || 0) + Number(item.bonus_delta || 0);
+      return {
+        id: String(item.id),
+        action,
+        credits,
+        createdAt: String(item.created_at),
+        description: descriptions[action] || action.replace(/_/g, ' '),
+      };
+    }),
+    missions: (missions.data || []).map(item => {
+      const missionKey = String(item.mission_key);
+      const missionProgress = progressByMission.get(missionKey);
+      const value = Number(missionProgress?.progress_value || 0);
+      const target = Number(item.target_value);
+      const claimed = claimedKeys.has(missionKey);
+      return {
+        id: missionKey,
+        name: String(item.title),
+        description: String(item.description),
+        rewardCredits: Number(item.reward_credits),
+        progress: Math.min(value, target),
+        target,
+        status: claimed ? 'claimed' : value >= target ? 'claimable' : 'in_progress',
+      };
+    }),
+  };
+}
+
 function getPaystackCallbackUrl(tab?: string) {
   const callbackUrl = new URL(process.env.PAYSTACK_CALLBACK_URL || 'https://www.fabsattire.com/premium/verify');
   if (tab === 'posts') {
     callbackUrl.pathname = '/premium/verify';
     callbackUrl.searchParams.set('tab', 'posts');
+  } else if (tab === 'credits') {
+    callbackUrl.pathname = '/premium/verify';
+    callbackUrl.searchParams.set('tab', 'credits');
   }
   return callbackUrl.toString();
-}
-
-function isPostSlotLimitError(error: unknown) {
-  if (!error || typeof error !== 'object') return false;
-  const details = error as { code?: unknown; message?: unknown; details?: unknown };
-  const text = `${String(details.message || '')} ${String(details.details || '')}`;
-  return details.code === 'P0001' && text.includes('POST_SLOT_LIMIT_REACHED');
 }
 
 async function reconcilePromotionExpiry() {
@@ -703,6 +848,23 @@ app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit:
         await activatePostSlotPayment(reference, event.data || {});
       }
     }
+    if (reference.startsWith('FABS-CREDITS-')) {
+      const { data: creditPayment } = await supabase.from('merchant_credit_purchases')
+        .select('amount_kobo,currency,status')
+        .eq('reference', reference)
+        .maybeSingle();
+      if (
+        creditPayment
+        && creditPayment.amount_kobo === amount
+        && creditPayment.currency === currency
+        && isSuccessfulCharge
+      ) {
+        await supabase.rpc('fulfill_merchant_credit_purchase', {
+          p_reference: reference,
+          p_provider_data: event.data,
+        });
+      }
+    }
   }
   res.sendStatus(200);
 });
@@ -722,6 +884,7 @@ interface AuthenticatedRequest extends Request {
     name?: string;
     avatarUrl?: string;
     admin?: boolean;
+    superAdmin?: boolean;
     blocked?: boolean;
     userMetadata?: Record<string, unknown>;
   };
@@ -1280,6 +1443,9 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
       || appMetadata.is_admin === true
       || (authenticatedUser as { admin?: boolean; role?: string }).admin === true
       || (authenticatedUser as { admin?: boolean; role?: string }).role === 'admin';
+    const isSuperAdminFromProfile = profileData.isSuperAdmin === true
+      || profileData.is_super_admin === true
+      || authenticatedUser.email?.trim().toLowerCase() === 'fountainsdata234@gmail.com';
     const name = [userMetadata.name, userMetadata.full_name]
       .find(value => typeof value === 'string' && value.trim());
     const avatarUrl = [userMetadata.avatar_url, userMetadata.picture, googleIdentityData.avatar_url, googleIdentityData.picture]
@@ -1297,6 +1463,7 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
       name: typeof name === 'string' ? name.trim().slice(0, 120) : undefined,
       avatarUrl: typeof avatarUrl === 'string' ? avatarUrl : undefined,
       admin: Boolean(isAdminFromProfile),
+      superAdmin: Boolean(isSuperAdminFromProfile),
       blocked: profileData.isBlocked === true || profileData.is_blocked === true,
       userMetadata,
     };
@@ -1342,8 +1509,7 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
 }
 
 function requireSuperAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const isSuperAdmin = req.authUser?.email?.trim().toLowerCase() === 'fountainsdata234@gmail.com';
-  if (!isSuperAdmin) {
+  if (!req.authUser?.superAdmin) {
     res.status(403).json({ error: 'Primary administrator access required.' });
     return;
   }
@@ -2345,22 +2511,28 @@ app.post('/api/seller-collections', requireAuth, requireActiveAccount, async (re
   const existingCollections = supabaseDataEnabled
     ? await getSellerCollections(req.authUser!.uid)
     : (await firestore.collection('profiles').doc(req.authUser!.uid).collection('sellerCollections').get()).docs;
-  const purchasedSlots = Math.min(28, Math.max(0, Number(profile.collectionSlotsPurchased || 0)));
-  const promotionExpiry = profile.promotionExpiresAt ?? profile.promotion_expires_at;
-  const promotionActive = profile.isPromoted === true
-    && (promotionExpiry == null || new Date(String(promotionExpiry)).getTime() > Date.now());
-  const collectionLimit = Math.min(30, (promotionActive ? 10 : 2) + purchasedSlots);
-  if (existingCollections.length >= collectionLimit) {
-    res.status(403).json({ error: `Your account has reached its ${collectionLimit}-collection limit.` });
+  if (existingCollections.length >= 30) {
+    res.status(403).json({ error: 'Your account has reached its 30-collection limit.' });
     return;
   }
 
   if (supabaseDataEnabled) {
-    const collection = await createSellerCollection(req.authUser!.uid, {
-      title,
-      description,
-      imageUrls,
+    const supabase = paystackSupabase();
+    if (!supabase) throw new Error('Supabase is required for collection creation.');
+    const { data: collectionId, error } = await supabase.rpc('create_merchant_collection', {
+      p_user_id: req.authUser!.uid,
+      p_title: title,
+      p_description: description,
+      p_image_urls: imageUrls,
+      p_idempotency_key: getIdempotencyKey(req, 'collection-create'),
     });
+    if (error) {
+      console.error('Credit-priced collection creation failed.', error);
+      res.status(merchantCreditErrorStatus(error)).json({ error: 'The collection could not be published with your available credits.' });
+      return;
+    }
+    const collection = (await getSellerCollections(req.authUser!.uid)).find(item => String(item.id) === String(collectionId));
+    if (!collection) throw new Error('The credit-priced collection was created but could not be loaded.');
     await recordSiteActivity({
       eventType: 'collection_created',
       summary: 'Merchant created a collection.',
@@ -2536,11 +2708,8 @@ function uploadCompressedStoryToCloudinary(buffer: Buffer, userId: string, media
 }
 
 function canPublishStory(profile: ProfileRecord | null) {
-  const promotionExpiry = profile?.promotionExpiresAt ?? profile?.promotion_expires_at;
-  const promotionValid = profile?.isPromoted === true
-    && (promotionExpiry == null || new Date(String(promotionExpiry)).getTime() > Date.now());
   return profile?.role === 'admin'
-    || (['tailor', 'fabric_seller'].includes(String(profile?.role)) && promotionValid);
+    || ['tailor', 'fabric_seller'].includes(String(profile?.role));
 }
 
 let expiredStoryCleanupRunning = false;
@@ -2643,16 +2812,24 @@ app.post('/api/stories', requireAuth, requireActiveAccount, async (req: Authenti
       res.status(403).json({ error: 'Only an admin or active promoted merchant can add a story.' });
       return;
     }
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    const story = await createStory({
-      tailorId: req.authUser!.uid,
-      mediaUrl,
-      thumbnailUrl,
-      mediaType,
-      cloudinaryPublicId: publicId,
-      expiresAt,
-      caption: String(req.body?.caption || '').trim().slice(0, 280),
+    const supabase = paystackSupabase();
+    if (!supabase) throw new Error('Supabase is required for story creation.');
+    const { data: storyId, error } = await supabase.rpc('create_merchant_story', {
+      p_user_id: req.authUser!.uid,
+      p_media_url: mediaUrl,
+      p_thumbnail_url: thumbnailUrl,
+      p_media_type: mediaType,
+      p_cloudinary_public_id: publicId,
+      p_caption: String(req.body?.caption || '').trim().slice(0, 280),
+      p_idempotency_key: getIdempotencyKey(req, 'story-create'),
     });
+    if (error) {
+      console.error('Credit-priced story creation failed.', error);
+      res.status(merchantCreditErrorStatus(error)).json({ error: 'The story could not be published with your available credits.' });
+      return;
+    }
+    const story = (await listActiveStories()).find(item => String(item.id) === String(storyId));
+    if (!story) throw new Error('The credit-priced story was created but could not be loaded.');
     await recordSiteActivity({
       eventType: 'story_created',
       summary: 'Merchant published a 24-hour story.',
@@ -3206,14 +3383,15 @@ app.get('/api/paystack/verify', requireAuth, async (req: AuthenticatedRequest, r
     res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
     return;
   }
-  if (!providerResponse.ok || !provider.status || provider.data?.status !== 'success') {
+  const providerData = provider.data;
+  if (!providerResponse.ok || !provider.status || providerData?.status !== 'success') {
     res.json({ status: 'pending' });
     return;
   }
   if (
-    provider.data.reference !== reference
-    || payment.amount !== provider.data.amount
-    || payment.currency !== String(provider.data.currency || '').toUpperCase()
+    providerData.reference !== reference
+    || payment.amount !== providerData.amount
+    || payment.currency !== String(providerData.currency || '').toUpperCase()
   ) {
     res.status(400).json({ error: 'The payment amount or reference does not match this checkout.' });
     return;
@@ -3244,23 +3422,47 @@ app.get('/api/post-slots/usage', requireAuth, async (req: AuthenticatedRequest, 
   }
 });
 
-app.post('/api/post-slots/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/merchant-credits', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.set('Cache-Control', 'private, no-store, max-age=0');
+    res.json(await getMerchantCreditSnapshot(req.authUser!.uid));
+  } catch (error) {
+    console.error('Merchant credit wallet could not be loaded.', error);
+    res.status(503).json({ error: 'Your credit wallet is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/merchant-credits/purchases/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
   const supabase = paystackSupabase();
-  const quantity = req.body?.quantity;
-  const amount = typeof quantity === 'number' ? getPostSlotPurchaseAmount(quantity) : null;
-  if (!Number.isInteger(quantity) || amount === null) {
-    res.status(400).json({ error: `Choose a whole number of post slots from 1 to ${MAX_POST_SLOTS_PER_PURCHASE}.` });
+  const packageKey = String(req.body?.packageId || '').trim().slice(0, 80);
+  if (!secret || !supabase) {
+    res.status(503).json({ error: 'Credit purchases are temporarily unavailable.' });
     return;
   }
-  if (!secret || !supabase) {
-    res.status(503).json({ error: 'Post slot payments are temporarily unavailable.' });
+  if (!packageKey) {
+    res.status(400).json({ error: 'Choose a valid credit package.' });
     return;
   }
   const profile = await readProfile(req.authUser!.uid);
   if (!profile || !['tailor', 'fabric_seller'].includes(String(profile.role))) {
-    res.status(403).json({ error: 'Only merchants can purchase post slots.' });
+    res.status(403).json({ error: 'Only merchant accounts can purchase credits.' });
+    return;
+  }
+  const { data: creditPackage, error: packageError } = await supabase
+    .from('merchant_credit_packages')
+    .select('package_key,price_kobo,credits,currency')
+    .eq('package_key', packageKey)
+    .eq('active', true)
+    .maybeSingle();
+  if (packageError) {
+    console.error('Credit package could not be loaded.', packageError);
+    res.status(503).json({ error: 'Credit packages are temporarily unavailable.' });
+    return;
+  }
+  if (!creditPackage) {
+    res.status(400).json({ error: 'That credit package is not currently available.' });
     return;
   }
   if (!await enforceAbuseLimit(req, res, 'payment_initialize')) return;
@@ -3269,19 +3471,21 @@ app.post('/api/post-slots/initialize', requireAuth, requireActiveAccount, async 
     res.status(400).json({ error: 'A valid account email is required for payment.' });
     return;
   }
-  const reference = `FABS-POST-SLOT-${randomUUID().replace(/-/g, '').slice(0, 18).toUpperCase()}`;
-  const { error: insertError } = await supabase.from('post_slot_payments').insert({
+
+  const reference = `FABS-CREDITS-${randomUUID().replace(/-/g, '').slice(0, 18).toUpperCase()}`;
+  const { error: insertError } = await supabase.from('merchant_credit_purchases').insert({
     reference,
     user_id: req.authUser!.uid,
-    quantity,
-    amount,
-    currency: 'NGN',
+    package_key: creditPackage.package_key,
+    amount_kobo: creditPackage.price_kobo,
+    currency: creditPackage.currency,
+    credits: creditPackage.credits,
     status: 'pending',
     email,
   });
   if (insertError) {
-    console.error('Unable to create post slot payment.', insertError);
-    res.status(503).json({ error: 'The post slot payment could not be started.' });
+    console.error('Credit purchase record could not be created.', insertError);
+    res.status(503).json({ error: 'The credit purchase could not be started.' });
     return;
   }
 
@@ -3291,36 +3495,174 @@ app.post('/api/post-slots/initialize', requireAuth, requireActiveAccount, async 
       headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email,
-        amount,
-        currency: 'NGN',
+        amount: creditPackage.price_kobo,
+        currency: creditPackage.currency,
         reference,
-        callback_url: getPaystackCallbackUrl('posts'),
-        metadata: { user_id: req.authUser!.uid, purchase: 'post_slots', quantity },
+        callback_url: getPaystackCallbackUrl('credits'),
+        metadata: {
+          user_id: req.authUser!.uid,
+          purchase: 'merchant_credits',
+          package_key: creditPackage.package_key,
+          credits: creditPackage.credits,
+        },
       }),
       signal: AbortSignal.timeout(15_000),
     });
     const provider = await providerResponse.json() as { status?: boolean; message?: string; data?: { authorization_url?: string } };
     if (!providerResponse.ok || !provider.status || !provider.data?.authorization_url) {
-      await supabase.from('post_slot_payments').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('reference', reference);
+      await supabase.from('merchant_credit_purchases')
+        .update({ status: 'failed', updated_at: new Date().toISOString() })
+        .eq('reference', reference);
       res.status(503).json({ error: provider.message || 'Payment provider could not start checkout.' });
       return;
     }
-    try {
-      await recordSiteActivity({
-        eventType: 'post_slots_checkout_started',
-        summary: 'Merchant started post-slot checkout.',
-        actorId: req.authUser!.uid,
-        metadata: { amount, currency: 'NGN', quantity },
-      });
-    } catch (error) {
-      console.error('Post-slot checkout started but its activity event could not be recorded.', error);
-    }
     res.json({ authorizationUrl: provider.data.authorization_url, reference });
   } catch (error) {
-    console.error('Post slot checkout initialization failed.', error instanceof Error ? error.message : error);
-    await supabase.from('post_slot_payments').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('reference', reference);
+    console.error('Credit purchase checkout initialization failed.', error instanceof Error ? error.message : error);
+    await supabase.from('merchant_credit_purchases')
+      .update({ status: 'failed', updated_at: new Date().toISOString() })
+      .eq('reference', reference);
     res.status(503).json({ error: 'Payment provider is temporarily unavailable.' });
   }
+});
+
+app.get('/api/merchant-credits/purchases/verify', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  const reference = String(req.query.reference || '').trim().slice(0, 100);
+  const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
+  const supabase = paystackSupabase();
+  if (!reference || !secret || !supabase) {
+    res.status(400).json({ error: 'A valid credit purchase reference is required.' });
+    return;
+  }
+  const { data: payment, error: paymentError } = await supabase
+    .from('merchant_credit_purchases')
+    .select('user_id,amount_kobo,currency,credits,status')
+    .eq('reference', reference)
+    .maybeSingle();
+  if (paymentError) {
+    console.error('Credit purchase could not be loaded for verification.', paymentError);
+    res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
+    return;
+  }
+  if (!payment || payment.user_id !== req.authUser!.uid) {
+    res.status(404).json({ error: 'This payment does not belong to your account.' });
+    return;
+  }
+  if (payment.status === 'successful') {
+    res.json({ status: 'successful', credits: Number(payment.credits) });
+    return;
+  }
+  if (payment.status === 'refunded' || payment.status === 'failed' || payment.status === 'abandoned') {
+    res.status(400).json({ error: 'This credit purchase cannot be activated.' });
+    return;
+  }
+
+  let providerResponse: globalThis.Response;
+  let provider: { status?: boolean; data?: { reference?: string; status?: string; amount?: number; currency?: string } };
+  try {
+    providerResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    provider = await providerResponse.json() as typeof provider;
+  } catch (error) {
+    console.error('Credit purchase verification request failed.', error instanceof Error ? error.message : error);
+    res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
+    return;
+  }
+  const providerData = provider.data;
+  if (!providerResponse.ok || !provider.status || providerData?.status !== 'success') {
+    res.json({ status: 'pending' });
+    return;
+  }
+  if (
+    providerData.reference !== reference
+    || payment.amount_kobo !== providerData.amount
+    || payment.currency !== String(providerData.currency || '').toUpperCase()
+  ) {
+    res.status(400).json({ error: 'The payment amount or reference does not match this checkout.' });
+    return;
+  }
+  try {
+    const { data, error } = await supabase.rpc('fulfill_merchant_credit_purchase', {
+      p_reference: reference,
+      p_provider_data: providerData,
+    });
+    if (error) throw error;
+    res.json({
+      status: 'successful',
+      credits: Number((data as Record<string, unknown> | null)?.credits_granted || payment.credits),
+    });
+  } catch (error) {
+    console.error('Credit purchase fulfillment failed.', error);
+    res.status(merchantCreditErrorStatus(error)).json({ error: 'The credit purchase could not be activated.' });
+  }
+});
+
+app.post('/api/merchant-credits/missions/:missionId/claim', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  const missionId = String(req.params.missionId || '').trim().slice(0, 80);
+  if (!missionId) {
+    res.status(400).json({ error: 'A mission is required.' });
+    return;
+  }
+  try {
+    const snapshot = await getMerchantCreditSnapshot(req.authUser!.uid);
+    const mission = snapshot.missions.find(item => item.id === missionId);
+    if (!mission || mission.status === 'in_progress') {
+      res.status(409).json({ error: 'This mission is not ready to claim.' });
+      return;
+    }
+    const supabase = paystackSupabase();
+    if (!supabase) throw new Error('Supabase is required for mission claims.');
+    const { data, error } = await supabase.rpc('claim_merchant_mission_reward', {
+      p_user_id: req.authUser!.uid,
+      p_mission_key: missionId,
+      p_idempotency_key: `mission-claim:${req.authUser!.uid}:${missionId}`,
+    });
+    if (error) throw error;
+    res.json({
+      creditsAwarded: Number((data as Record<string, unknown> | null)?.credits_awarded || mission.rewardCredits),
+      alreadyClaimed: Boolean((data as Record<string, unknown> | null)?.already_claimed),
+    });
+  } catch (error) {
+    console.error('Mission reward claim failed.', error);
+    res.status(merchantCreditErrorStatus(error)).json({ error: 'The mission reward could not be claimed.' });
+  }
+});
+
+app.post('/api/merchant-credits/actions/boost', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  const postId = String(req.body?.postId || '').trim();
+  if (!isUuid(postId)) {
+    res.status(400).json({ error: 'A valid listing is required for a boost.' });
+    return;
+  }
+  const listing = await getPost(postId);
+  if (!listing || listing.author_id !== req.authUser!.uid) {
+    res.status(404).json({ error: 'That listing does not belong to your merchant account.' });
+    return;
+  }
+  try {
+    const supabase = paystackSupabase();
+    if (!supabase) throw new Error('Supabase is required for listing boosts.');
+    const { data, error } = await supabase.rpc('boost_merchant_listing', {
+      p_user_id: req.authUser!.uid,
+      p_post_id: postId,
+      p_idempotency_key: getIdempotencyKey(req, 'listing-boost'),
+    });
+    if (error) throw error;
+    invalidatePublicCaches();
+    res.json({ postId: String(data), boostedForHours: 24 });
+  } catch (error) {
+    console.error('Merchant listing boost failed.', error);
+    res.status(merchantCreditErrorStatus(error)).json({ error: 'The listing could not be boosted with your available credits.' });
+  }
+});
+
+app.post('/api/post-slots/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
+  res.status(410).json({
+    code: 'LEGACY_POST_SLOT_PURCHASE_DISABLED',
+    error: 'Post slots were replaced by merchant credits. Purchase a credit package instead.',
+  });
 });
 
 app.get('/api/post-slots/verify', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -3371,20 +3713,21 @@ app.get('/api/post-slots/verify', requireAuth, async (req: AuthenticatedRequest,
     res.status(503).json({ error: 'Payment verification is temporarily unavailable.' });
     return;
   }
-  if (!providerResponse.ok || !provider.status || provider.data?.status !== 'success') {
+  const providerData = provider.data;
+  if (!providerResponse.ok || !provider.status || providerData?.status !== 'success') {
     res.json({ status: 'pending' });
     return;
   }
   if (
-    provider.data.reference !== reference
-    || payment.amount !== provider.data.amount
-    || payment.currency !== String(provider.data.currency || '').toUpperCase()
+    providerData.reference !== reference
+    || payment.amount !== providerData.amount
+    || payment.currency !== String(providerData.currency || '').toUpperCase()
   ) {
     res.status(400).json({ error: 'The payment amount or reference does not match this checkout.' });
     return;
   }
 
-  const activation = await activatePostSlotPayment(reference, provider.data as Record<string, unknown>);
+  const activation = await activatePostSlotPayment(reference, providerData as Record<string, unknown>);
   if (!activation) {
     res.status(409).json({ error: 'The post slot payment could not be activated.' });
     return;
@@ -3422,63 +3765,10 @@ async function activateCollectionSlot(reference: string, providerData: Record<st
 }
 
 app.post('/api/collection-slots/initialize', requireAuth, requireActiveAccount, async (req: AuthenticatedRequest, res: Response) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
-  const supabase = paystackSupabase();
-  if (!secret || !supabase) {
-    res.status(503).json({ error: 'Collection slot payments are temporarily unavailable.' });
-    return;
-  }
-  const profile = await readProfile(req.authUser!.uid);
-  const purchasedSlots = Math.min(28, Math.max(0, Number(profile?.collectionSlotsPurchased || 0)));
-  if (purchasedSlots >= 28) {
-    res.status(403).json({ error: 'You have reached the maximum of 30 collection slots.' });
-    return;
-  }
-  const email = String(req.authUser!.email || profile?.email || '').trim();
-  if (!email) {
-    res.status(400).json({ error: 'A valid account email is required for payment.' });
-    return;
-  }
-  const reference = `FABS-SLOT-${randomUUID().replace(/-/g, '').slice(0, 18).toUpperCase()}`;
-  const { error: insertError } = await supabase.from('collection_slot_payments').insert({
-    reference, user_id: req.authUser!.uid, amount: 50000, currency: 'NGN', status: 'pending', email,
+  res.status(410).json({
+    code: 'LEGACY_COLLECTION_SLOT_PURCHASE_DISABLED',
+    error: 'Collection slots were replaced by merchant credits. Purchase a credit package instead.',
   });
-  if (insertError) {
-    console.error('Unable to create collection slot payment.', insertError);
-    res.status(503).json({ error: 'The collection slot payment could not be started.' });
-    return;
-  }
-  try {
-    const callbackUrl = `${process.env.PAYSTACK_CALLBACK_URL?.replace('/premium/verify', '') || 'https://www.fabsattire.com'}/collections`;
-    const providerResponse = await fetch('https://api.paystack.co/transaction/initialize', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, amount: 50000, currency: 'NGN', reference, callback_url: callbackUrl, metadata: { user_id: req.authUser!.uid, purchase: 'collection_slot' } }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const provider = await providerResponse.json() as { status?: boolean; message?: string; data?: { authorization_url?: string } };
-    if (!providerResponse.ok || !provider.status || !provider.data?.authorization_url) {
-      await supabase.from('collection_slot_payments').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('reference', reference);
-      res.status(503).json({ error: provider.message || 'Payment provider could not start checkout.' });
-      return;
-    }
-    try {
-      await recordSiteActivity({
-        eventType: 'collection_slots_checkout_started',
-        summary: 'Merchant started collection-slot checkout.',
-        actorId: req.authUser!.uid,
-        metadata: { amount: 50000, currency: 'NGN' },
-      });
-    } catch (error) {
-      console.error('Collection-slot checkout started but its activity event could not be recorded.', error);
-    }
-    res.json({ authorizationUrl: provider.data.authorization_url, reference });
-  } catch (error) {
-    console.error('Collection slot checkout initialization failed.', error instanceof Error ? error.message : error);
-    await supabase.from('collection_slot_payments').update({ status: 'failed', updated_at: new Date().toISOString() }).eq('reference', reference);
-    res.status(503).json({ error: 'Payment provider is temporarily unavailable.' });
-  }
 });
 
 app.get('/api/collection-slots/verify', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -3495,11 +3785,12 @@ app.get('/api/collection-slots/verify', requireAuth, async (req: AuthenticatedRe
   });
   const provider = await providerResponse.json() as { status?: boolean; data?: { status?: string; amount?: number; currency?: string } };
   const { data: payment } = await supabase.from('collection_slot_payments').select('*').eq('reference', reference).maybeSingle();
-  if (!providerResponse.ok || !provider.status || provider.data?.status !== 'success' || !payment || payment.user_id !== req.authUser!.uid || payment.amount !== provider.data.amount || provider.data.currency !== 'NGN') {
+  const providerData = provider.data;
+  if (!providerResponse.ok || !provider.status || providerData?.status !== 'success' || !payment || payment.user_id !== req.authUser!.uid || payment.amount !== providerData.amount || providerData.currency !== 'NGN') {
     res.status(400).json({ error: 'This collection slot payment could not be verified.' });
     return;
   }
-  await activateCollectionSlot(reference, provider.data as Record<string, unknown>);
+  await activateCollectionSlot(reference, providerData as Record<string, unknown>);
   const { data: profile } = await supabase.from('profiles').select('collection_slots_purchased').eq('id', req.authUser!.uid).single();
   res.json({ purchasedSlots: Number(profile?.collection_slots_purchased || 0) });
 });
@@ -3525,6 +3816,104 @@ app.get('/api/paystack/config-status', requireAuth, requireAdmin, async (_req: A
     keyMode: secret.startsWith('sk_live_') ? 'live' : secret.startsWith('sk_test_') ? 'test' : 'invalid',
     providerReachable,
   });
+});
+
+app.get('/api/admin/merchant-credits/config', requireAuth, requireAdmin, requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required for merchant credit configuration.');
+  const [packages, costs, grants] = await Promise.all([
+    supabase.from('merchant_credit_packages').select('*').order('sort_order'),
+    supabase.from('merchant_credit_action_costs').select('*').order('action'),
+    supabase.from('merchant_credit_ledger')
+      .select('id,user_id,action,purchased_delta,bonus_delta,audit_data,created_at')
+      .eq('action', 'admin_bonus_grant').order('created_at', { ascending: false }).limit(100),
+  ]);
+  for (const result of [packages, costs, grants]) {
+    if (result.error) throw result.error;
+  }
+  res.json({ packages: packages.data || [], costs: costs.data || [], bonusGrants: grants.data || [] });
+});
+
+app.put('/api/admin/merchant-credits/packages', requireAuth, requireAdmin, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  const packages = Array.isArray(req.body?.packages) ? req.body.packages.slice(0, 20) : [];
+  if (!packages.length) {
+    res.status(400).json({ error: 'Provide at least one credit package.' });
+    return;
+  }
+  const rows = packages.map((item: Record<string, unknown>) => {
+    const packageKey = String(item.packageKey || item.package_key || '').trim().slice(0, 80);
+    const displayName = String(item.displayName || item.display_name || '').trim().slice(0, 80);
+    const priceKobo = Number(item.priceKobo ?? item.price_kobo);
+    const credits = Number(item.credits);
+    if (!packageKey || !displayName || !Number.isInteger(priceKobo) || priceKobo <= 0 || !Number.isInteger(credits) || credits <= 0) {
+      throw new Error('Every credit package needs a key, name, positive kobo price and positive credits.');
+    }
+    return {
+      package_key: packageKey,
+      display_name: displayName,
+      price_kobo: priceKobo,
+      credits,
+      currency: 'NGN',
+      recommended: item.recommended === true,
+      best_value: item.bestValue === true || item.best_value === true,
+      active: item.active !== false,
+      sort_order: Number.isInteger(Number(item.sortOrder ?? item.sort_order)) ? Number(item.sortOrder ?? item.sort_order) : 0,
+      updated_at: new Date().toISOString(),
+    };
+  });
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required for merchant credit configuration.');
+  const { error } = await supabase.from('merchant_credit_packages').upsert(rows, { onConflict: 'package_key' });
+  if (error) throw error;
+  res.status(204).send();
+});
+
+app.put('/api/admin/merchant-credits/action-costs', requireAuth, requireAdmin, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  const costs = Array.isArray(req.body?.costs) ? req.body.costs.slice(0, 20) : [];
+  if (!costs.length) {
+    res.status(400).json({ error: 'Provide at least one credit action cost.' });
+    return;
+  }
+  const rows = costs.map((item: Record<string, unknown>) => {
+    const action = String(item.action || '').trim().slice(0, 80);
+    const credits = Number(item.credits);
+    if (!action || !Number.isInteger(credits) || credits <= 0) {
+      throw new Error('Every credit action needs a name and a positive credit cost.');
+    }
+    return { action, credits, active: item.active !== false, updated_at: new Date().toISOString() };
+  });
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required for merchant credit configuration.');
+  const { error } = await supabase.from('merchant_credit_action_costs').upsert(rows, { onConflict: 'action' });
+  if (error) throw error;
+  res.status(204).send();
+});
+
+app.post('/api/admin/merchant-credits/bonus-grants', requireAuth, requireAdmin, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = String(req.body?.userId || '').trim();
+  const credits = Number(req.body?.credits);
+  const reason = String(req.body?.reason || '').trim().slice(0, 500);
+  const expiresAt = new Date(String(req.body?.expiresAt || ''));
+  if (!isUuid(userId) || !Number.isInteger(credits) || credits <= 0 || !reason || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+    res.status(400).json({ error: 'Provide a valid merchant, positive credit amount, reason and future expiry.' });
+    return;
+  }
+  const supabase = paystackSupabase();
+  if (!supabase) throw new Error('Supabase is required for merchant credit grants.');
+  const { data, error } = await supabase.rpc('grant_merchant_bonus_credits', {
+    p_user_id: userId,
+    p_credits: credits,
+    p_expires_at: expiresAt.toISOString(),
+    p_reason: reason,
+    p_admin_id: req.authUser!.uid,
+    p_idempotency_key: getIdempotencyKey(req, 'admin-bonus-grant'),
+  });
+  if (error) {
+    console.error('Super Admin bonus grant failed.', error);
+    res.status(merchantCreditErrorStatus(error)).json({ error: 'The bonus credit grant could not be completed.' });
+    return;
+  }
+  res.status(201).json(data);
 });
 
 app.put('/api/promo-plans', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
@@ -6864,22 +7253,6 @@ app.post('/api/posts', requireAuth, requireActiveAccount, async (req: Authentica
     return;
   }
   if (!await enforceAbuseLimit(req, res, 'listing_write')) return;
-  let postSlotUsage: Awaited<ReturnType<typeof getPostSlotUsage>>;
-  try {
-    postSlotUsage = await getPostSlotUsage(req.authUser!.uid);
-  } catch (error) {
-    console.error('Merchant post quota could not be checked before listing creation.', error);
-    res.status(503).json({ error: 'Your post slot balance could not be checked. Please try again.' });
-    return;
-  }
-  if (postSlotUsage.remaining === 0) {
-    res.status(403).json({
-      code: 'POST_SLOT_LIMIT_REACHED',
-      error: 'You have used all available post slots. Buy more slots to publish another listing.',
-      usage: postSlotUsage,
-    });
-    return;
-  }
   const intent = input.intent === 'draft' ? 'draft' : 'pending_review';
   const timestamp = new Date().toISOString();
   const promotionExpiry = authorProfile?.promotionExpiresAt ?? authorProfile?.promotion_expires_at;
@@ -6899,20 +7272,26 @@ app.post('/api/posts', requireAuth, requireActiveAccount, async (req: Authentica
     is_blocked: false,
   };
   if (supabaseDataEnabled) {
-    let created: Awaited<ReturnType<typeof createPostWithUser>>;
+    const supabase = paystackSupabase();
+    if (!supabase) throw new Error('Supabase is required for listing creation.');
+    let createdId: string;
     try {
-      created = await createPostWithUser(post, req.authUser!.uid);
+      const { data, error } = await supabase.rpc('create_merchant_product_post', {
+        p_user_id: req.authUser!.uid,
+        p_post: post,
+        p_idempotency_key: getIdempotencyKey(req, 'listing-create'),
+      });
+      if (error) throw error;
+      if (!data) throw new Error('Listing creation did not return an identifier.');
+      createdId = String(data);
     } catch (error) {
-      if (isPostSlotLimitError(error)) {
-        res.status(403).json({
-          code: 'POST_SLOT_LIMIT_REACHED',
-          error: 'You have used all available post slots. Buy more slots to publish another listing.',
-        });
-        return;
-      }
-      throw error;
+      console.error('Credit-priced listing creation failed.', error);
+      res.status(merchantCreditErrorStatus(error)).json({
+        code: merchantCreditErrorStatus(error) === 409 ? 'INSUFFICIENT_MERCHANT_CREDITS' : undefined,
+        error: 'The listing could not be submitted with your available credits.',
+      });
+      return;
     }
-    const createdId = String(created.id);
     await recordListingChange(createdId, req.authUser!.uid, intent === 'draft' ? 'draft_created' : 'submitted_for_review');
     await recordSiteActivity({
       eventType: 'listing_created',
@@ -6956,7 +7335,30 @@ app.put('/api/posts/:postId', requireAuth, requireActiveAccount, async (req: Aut
     published_at: null,
     updated_at: timestamp,
   };
-  const updated = await updateListing(req.params.postId, values);
+  let updated: Awaited<ReturnType<typeof updateListing>> | null = null;
+  if (existing.status === 'draft' && nextStatus === 'pending_review') {
+    const supabase = paystackSupabase();
+    if (!supabase) throw new Error('Supabase is required for draft publication.');
+    const { data, error } = await supabase.rpc('publish_merchant_product_post', {
+      p_user_id: req.authUser!.uid,
+      p_post_id: req.params.postId,
+      p_post: values,
+      p_idempotency_key: getIdempotencyKey(req, 'listing-publish'),
+    });
+    if (error) {
+      console.error('Credit-priced draft publication failed.', error);
+      res.status(merchantCreditErrorStatus(error)).json({
+        code: merchantCreditErrorStatus(error) === 409 ? 'INSUFFICIENT_MERCHANT_CREDITS' : undefined,
+        error: 'The listing could not be submitted with your available credits.',
+      });
+      return;
+    }
+    const published = await getPost(String(data));
+    if (!published) throw new Error('Published listing could not be loaded.');
+    updated = published;
+  } else {
+    updated = await updateListing(req.params.postId, values);
+  }
   const changes = Object.fromEntries(Object.entries(validation.value)
     .filter(([field, value]) => JSON.stringify(existing[field] ?? null) !== JSON.stringify(value))
     .map(([field, value]) => [field, { from: existing[field] ?? null, to: value }]));
@@ -6990,13 +7392,34 @@ app.patch('/api/posts/:postId/status', requireAuth, requireActiveAccount, async 
   const timestamp = new Date().toISOString();
   let values: Record<string, unknown>;
   let auditAction: string;
+  let updated: Awaited<ReturnType<typeof updateListing>> | null = null;
   if (action === 'publish') {
+    if (listing.status !== 'draft') {
+      res.status(400).json({ error: 'Only a saved draft can be submitted for publication.' });
+      return;
+    }
     const details = listing && typeof listing.listing_details === 'object' ? listing.listing_details as Record<string, unknown> : {};
     const availability = details.fulfilment === 'made_to_order'
       ? 'made_to_order'
       : Number(listing.stock_quantity) > 0 ? 'limited' : 'available';
     values = { status: 'pending_review', moderation_status: 'pending', moderation_note: '', availability, published_at: null };
     auditAction = 'submitted_for_review';
+    const supabase = paystackSupabase();
+    if (!supabase) throw new Error('Supabase is required for draft publication.');
+    const { data, error } = await supabase.rpc('publish_merchant_product_post', {
+      p_user_id: req.authUser!.uid,
+      p_post_id: req.params.postId,
+      p_post: { ...values, updated_at: timestamp },
+      p_idempotency_key: getIdempotencyKey(req, 'listing-publish'),
+    });
+    if (error) {
+      console.error('Credit-priced listing status publication failed.', error);
+      res.status(merchantCreditErrorStatus(error)).json({ error: 'The listing could not be submitted with your available credits.' });
+      return;
+    }
+    const published = await getPost(String(data));
+    if (!published) throw new Error('Published listing could not be loaded.');
+    updated = published;
   } else if (action === 'pause' && listing.status === 'published') {
     values = { status: 'paused' };
     auditAction = 'paused';
@@ -7010,7 +7433,11 @@ app.patch('/api/posts/:postId/status', requireAuth, requireActiveAccount, async 
     res.status(400).json({ error: 'That listing status change is not allowed.' });
     return;
   }
-  const updated = await updateListing(req.params.postId, { ...values, updated_at: timestamp });
+  if (!updated) {
+    updated = await updateListing(req.params.postId, { ...values, updated_at: timestamp });
+  }
+  const updatedListing = updated;
+  if (!updatedListing) throw new Error('Listing status update did not return a listing.');
   await recordListingChange(req.params.postId, req.authUser!.uid, auditAction);
   await recordSiteActivity({
     eventType: `listing_${String(action).toLowerCase()}`,
@@ -7021,7 +7448,7 @@ app.patch('/api/posts/:postId/status', requireAuth, requireActiveAccount, async 
     listingTitle: String(listing.title || ''),
   });
   invalidatePublicCaches();
-  res.json(snakeToCamel(updated));
+  res.json(snakeToCamel(updatedListing));
 });
 
 app.patch('/api/admin/listings/:listingId/moderation', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
