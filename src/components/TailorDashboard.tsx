@@ -35,6 +35,17 @@ const PROMOTION_PLAN_KEY_BY_ID: Record<string, keyof typeof PROMOTION_PLANS> = {
   'promo-3': 'premium',
 };
 
+const SUNSET_DUST = [
+  { left: '7%', top: '18%', size: 3, delay: 0 },
+  { left: '18%', top: '64%', size: 2, delay: 1.4 },
+  { left: '31%', top: '31%', size: 4, delay: 2.1 },
+  { left: '46%', top: '74%', size: 2, delay: 0.7 },
+  { left: '58%', top: '21%', size: 3, delay: 2.8 },
+  { left: '72%', top: '58%', size: 4, delay: 1.8 },
+  { left: '84%', top: '26%', size: 2, delay: 0.3 },
+  { left: '93%', top: '72%', size: 3, delay: 2.4 },
+] as const;
+
 export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   currentUser,
   posts,
@@ -148,6 +159,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   const [merchantCreditPurchaseLoading, setMerchantCreditPurchaseLoading] = useState('');
   const [merchantCreditVerificationReference, setMerchantCreditVerificationReference] = useState('');
   const [merchantCreditStatus, setMerchantCreditStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const [creditPurchaseCelebration, setCreditPurchaseCelebration] = useState<number | null>(null);
   const [promotionVerificationReference, setPromotionVerificationReference] = useState('');
   const [promotionVerificationLoading, setPromotionVerificationLoading] = useState(false);
 
@@ -193,6 +205,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
         type: 'success',
         message: `${result.credits ?? 'Your'} credits were added to your wallet.`,
       });
+      setCreditPurchaseCelebration(Number(result.credits) || null);
       setMerchantCreditVerificationReference('');
       clearPaymentReferenceFromUrl();
       await refreshMerchantCredits();
@@ -203,6 +216,12 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
       });
     }
   }, [refreshMerchantCredits]);
+
+  useEffect(() => {
+    if (creditPurchaseCelebration === null) return;
+    const timeout = window.setTimeout(() => setCreditPurchaseCelebration(null), 4200);
+    return () => window.clearTimeout(timeout);
+  }, [creditPurchaseCelebration]);
 
   const verifyPromotionPayment = React.useCallback(async (reference: string) => {
     setPromotionVerificationReference(reference);
@@ -876,74 +895,195 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
 
         {activeStudioTab === 'posts' && (
           <div className="space-y-6 pt-4">
-            <section className={`grid gap-6 rounded-3xl border p-5 sm:p-6 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] ${isDarkMode ? 'border-neutral-800 bg-[#121316]' : 'border-neutral-200 bg-white shadow-sm'}`}>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400">Merchant credits</p>
-                <h3 className="mt-1 font-serif text-xl font-bold">Your publishing wallet</h3>
-                {merchantCredits ? (
-                  <>
-                    <p className="mt-3 text-3xl font-black tabular-nums text-amber-300">{merchantCredits.wallet.totalCredits.toLocaleString()} credits</p>
-                    <p className="mt-1 text-xs text-neutral-400">
-                      {merchantCredits.wallet.purchasedCredits.toLocaleString()} purchased · {merchantCredits.wallet.bonusCredits.toLocaleString()} bonus
-                    </p>
-                    <p className="mt-3 text-xs text-neutral-400">
-                      Your first {merchantCredits.listingUsage.freeSlots} active listings are free. New publications cost 5 credits; editing remains free.
-                    </p>
-                    <p className="mt-2 text-[11px] text-neutral-500">
-                      {merchantCredits.listingUsage.used} approved or active listings · {merchantCredits.listingUsage.remainingFreeSlots} free listing slots remaining
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-3 text-xs text-neutral-400">{merchantCreditsLoading ? 'Loading your wallet…' : merchantCreditsError}</p>
-                )}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(merchantCredits?.packages || []).filter(item => item.isActive).map(item => (
-                  <article key={item.id} className="rounded-2xl border border-neutral-800 bg-neutral-950/30 p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h4 className="font-serif text-lg font-bold">{item.name}</h4>
-                        <p className="mt-1 text-xs text-neutral-400">{item.credits.toLocaleString()} credits</p>
+            <section className="relative isolate overflow-hidden rounded-[2rem] border border-amber-500/20 bg-[#090a0d] shadow-[0_28px_80px_rgba(0,0,0,.42)]">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 -z-20"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at 72% 8%, rgba(255,190,91,.28) 0%, rgba(190,76,36,.16) 24%, transparent 54%), radial-gradient(ellipse at 16% 96%, rgba(103,38,40,.26) 0%, transparent 48%), linear-gradient(135deg,#08090d 0%,#151014 46%,#08090d 100%)',
+                }}
+              />
+              <div aria-hidden="true" className="absolute inset-x-0 bottom-[-25%] -z-10 h-[75%] rotate-[-3deg] bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,.16),transparent_62%)]" />
+              <svg aria-hidden="true" viewBox="0 0 1000 260" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 -z-10 h-32 w-full opacity-40">
+                <path d="M0 150 C180 42 312 230 512 116 C716 2 826 186 1000 70 L1000 260 L0 260 Z" fill="url(#sunset-wave)" />
+                <defs>
+                  <linearGradient id="sunset-wave" x1="0" x2="1">
+                    <stop offset="0" stopColor="#2f1419" stopOpacity=".2" />
+                    <stop offset=".48" stopColor="#f59e0b" stopOpacity=".35" />
+                    <stop offset="1" stopColor="#771f24" stopOpacity=".18" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              {SUNSET_DUST.map(particle => (
+                <motion.span
+                  key={`${particle.left}-${particle.top}`}
+                  aria-hidden="true"
+                  className="absolute rounded-full bg-amber-200 shadow-[0_0_12px_rgba(251,191,36,.8)]"
+                  style={{ left: particle.left, top: particle.top, width: particle.size, height: particle.size }}
+                  animate={{ opacity: [0.18, 0.82, 0.18], y: [0, -8, 0], scale: [0.8, 1.35, 0.8] }}
+                  transition={{ duration: 4.2, delay: particle.delay, repeat: Infinity, ease: 'easeInOut' }}
+                />
+              ))}
+
+              <div className="relative p-5 sm:p-7 lg:p-8">
+                <div className="flex flex-col gap-7 lg:grid lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:items-center">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                      <span className="h-px w-7 bg-amber-400/70" />
+                      Merchant credits
+                    </div>
+                    <h3 className="mt-3 font-serif text-2xl font-bold text-stone-100 sm:text-3xl">Your publishing wallet</h3>
+                    {merchantCredits ? (
+                      <div className="mt-6 flex items-center gap-4 sm:gap-6">
+                        <div
+                          aria-label="Rotating Fabsattire credit coin"
+                          className="relative grid h-24 w-24 shrink-0 place-items-center rounded-full border border-amber-300/70 bg-[radial-gradient(circle_at_35%_25%,#fff1b8,#f59e0b_28%,#9a3412_72%,#35100d)] shadow-[0_0_45px_rgba(245,158,11,.32),inset_0_0_0_7px_rgba(255,255,255,.12),inset_-12px_-10px_22px_rgba(69,10,10,.4)]"
+                          style={{ perspective: '900px' }}
+                        >
+                          <motion.div
+                            className="absolute inset-[8px] grid place-items-center rounded-full border border-amber-100/50 bg-black/25"
+                            animate={{ rotateY: [0, 360] }}
+                            transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
+                            style={{ transformStyle: 'preserve-3d' }}
+                          >
+                            <img src="/logo.png" alt="" className="h-12 w-12 rounded-full border border-amber-100/40 object-cover shadow-lg" />
+                          </motion.div>
+                          <span aria-hidden="true" className="absolute inset-[-7px] rounded-full border border-dashed border-amber-300/30" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/70">Available credits</p>
+                          <motion.p
+                            key={merchantCredits.wallet.totalCredits}
+                            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            className="mt-1 text-4xl font-black tabular-nums text-amber-300 sm:text-5xl"
+                          >
+                            {merchantCredits.wallet.totalCredits.toLocaleString()}
+                          </motion.p>
+                          <p className="mt-1 text-xs text-stone-400">
+                            {merchantCredits.wallet.purchasedCredits.toLocaleString()} purchased · {merchantCredits.wallet.bonusCredits.toLocaleString()} bonus
+                          </p>
+                        </div>
                       </div>
-                      {item.label && <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[9px] font-bold text-amber-300">{item.label}</span>}
+                    ) : (
+                      <div className="mt-6 flex items-center gap-4">
+                        <div className="grid h-20 w-20 place-items-center rounded-full border border-amber-400/30 bg-amber-500/10">
+                          <span className="text-xl font-black text-amber-300">0</span>
+                        </div>
+                        <p className="text-sm text-stone-400">{merchantCreditsLoading ? 'Loading your wallet…' : merchantCreditsError}</p>
+                      </div>
+                    )}
+
+                    {merchantCredits && (
+                      <div className="mt-6 grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-3">
+                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Free listings</p>
+                          <p className="mt-1 font-bold text-stone-200">{merchantCredits.listingUsage.remainingFreeSlots} remaining</p>
+                        </div>
+                        <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-3">
+                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Active listings</p>
+                          <p className="mt-1 font-bold text-stone-200">{merchantCredits.listingUsage.used} / {merchantCredits.listingUsage.freeSlots}</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="mb-3 flex items-end justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-stone-100">Choose a credit package</p>
+                        <p className="mt-1 text-[11px] text-stone-500">Secure Paystack checkout · credits activate only after server verification</p>
+                      </div>
+                      <span className="hidden rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-300 sm:inline">NGN</span>
                     </div>
-                    <div className="mt-4 flex items-center justify-between gap-3">
-                      <span className="text-lg font-black text-amber-300">₦{item.priceNgn.toLocaleString('en-NG')}</span>
-                      <button
-                        type="button"
-                        onClick={() => void startMerchantCreditPayment(item.id)}
-                        disabled={Boolean(merchantCreditPurchaseLoading)}
-                        className="rounded-xl bg-amber-400 px-3 py-2 text-[11px] font-black text-neutral-950 disabled:opacity-50"
-                      >
-                        {merchantCreditPurchaseLoading === item.id ? 'Opening…' : 'Buy credits'}
-                      </button>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {(merchantCredits?.packages || []).filter(item => item.isActive).map(item => (
+                        <motion.article
+                          key={item.id}
+                          whileHover={{ y: -3 }}
+                          className="group rounded-2xl border border-white/10 bg-black/25 p-4 backdrop-blur-sm transition-colors hover:border-amber-400/35 hover:bg-black/35"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h4 className="font-serif text-lg font-bold text-stone-100">{item.name}</h4>
+                              <p className="mt-1 text-xs text-stone-400">{item.credits.toLocaleString()} credits</p>
+                            </div>
+                            {item.label && <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-300">{item.label}</span>}
+                          </div>
+                          <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/8 pt-4">
+                            <span className="text-lg font-black text-amber-300">₦{item.priceNgn.toLocaleString('en-NG')}</span>
+                            <button
+                              type="button"
+                              onClick={() => void startMerchantCreditPayment(item.id)}
+                              disabled={Boolean(merchantCreditPurchaseLoading)}
+                              className="min-w-[105px] rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 px-3 py-2.5 text-[11px] font-black text-neutral-950 shadow-[0_8px_24px_rgba(245,158,11,.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {merchantCreditPurchaseLoading === item.id ? 'Opening…' : 'Buy credits'}
+                            </button>
+                          </div>
+                        </motion.article>
+                      ))}
                     </div>
-                  </article>
-                ))}
-              </div>
-              {merchantCreditStatus && (
-                <div
-                  role={merchantCreditStatus.type === 'error' ? 'alert' : 'status'}
-                  className={`lg:col-span-2 rounded-xl border px-3 py-2.5 text-xs ${
-                    merchantCreditStatus.type === 'success'
-                      ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
-                      : merchantCreditStatus.type === 'error'
-                        ? 'border-red-400/30 bg-red-400/10 text-red-200'
-                        : 'border-amber-400/30 bg-amber-400/10 text-amber-200'
-                  }`}
-                >
-                  <span>{merchantCreditStatus.message}</span>
-                  {merchantCreditVerificationReference && (
-                    <button
-                      type="button"
-                      onClick={() => void verifyMerchantCreditPayment(merchantCreditVerificationReference)}
-                      className="ml-3 font-bold underline"
-                    >
-                      Check payment again
-                    </button>
-                  )}
+                    {!merchantCredits && !merchantCreditsLoading && (
+                      <p className="mt-3 text-xs text-red-300">{merchantCreditsError}</p>
+                    )}
+                  </div>
                 </div>
-              )}
+
+                <AnimatePresence>
+                  {merchantCreditStatus && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      role={merchantCreditStatus.type === 'error' ? 'alert' : 'status'}
+                      className={`mt-5 rounded-xl border px-4 py-3 text-xs ${
+                        merchantCreditStatus.type === 'success'
+                          ? 'border-emerald-400/35 bg-emerald-400/10 text-emerald-200'
+                          : merchantCreditStatus.type === 'error'
+                            ? 'border-red-400/35 bg-red-400/10 text-red-200'
+                            : 'border-amber-400/35 bg-amber-400/10 text-amber-200'
+                      }`}
+                    >
+                      <span>{merchantCreditStatus.message}</span>
+                      {merchantCreditVerificationReference && (
+                        <button
+                          type="button"
+                          onClick={() => void verifyMerchantCreditPayment(merchantCreditVerificationReference)}
+                          className="ml-3 font-bold underline underline-offset-4"
+                        >
+                          Check payment again
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <AnimatePresence>
+                  {creditPurchaseCelebration !== null && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.82, y: 18 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.94, y: -12 }}
+                      className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-[#08090d]/75 backdrop-blur-sm"
+                    >
+                      <motion.div
+                        initial={{ rotateY: -120, scale: 0.7 }}
+                        animate={{ rotateY: [0, 360, 720], scale: [0.7, 1.08, 1] }}
+                        transition={{ duration: 1.35, ease: 'easeOut' }}
+                        className="flex flex-col items-center"
+                      >
+                        <div className="grid h-28 w-28 place-items-center rounded-full border-2 border-amber-200/70 bg-[radial-gradient(circle_at_35%_25%,#fff7c2,#f59e0b_34%,#7c2d12_78%)] shadow-[0_0_80px_rgba(245,158,11,.55)]">
+                          <img src="/logo.png" alt="" className="h-16 w-16 rounded-full border border-amber-100/60 object-cover" />
+                        </div>
+                        <p className="mt-5 text-center font-serif text-2xl font-bold text-stone-100">Credits added</p>
+                        <p className="mt-1 text-lg font-black text-amber-300">+{creditPurchaseCelebration.toLocaleString()}</p>
+                      </motion.div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             </section>
 
             <section className={`-mx-8 border-y px-4 py-5 transition-colors sm:mx-0 sm:rounded-3xl sm:border sm:p-6 ${isDarkMode ? 'bg-[#121316] border-neutral-800' : 'bg-white border-neutral-200 shadow-sm'}`}>

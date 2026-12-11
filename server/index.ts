@@ -859,10 +859,18 @@ app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit:
         && creditPayment.currency === currency
         && isSuccessfulCharge
       ) {
-        await supabase.rpc('fulfill_merchant_credit_purchase', {
+        const { error: fulfillmentError } = await supabase.rpc('fulfill_merchant_credit_purchase', {
           p_reference: reference,
           p_provider_data: event.data,
         });
+        if (fulfillmentError) {
+          console.error('Paystack credit webhook fulfillment failed; the provider will retry.', {
+            reference,
+            error: fulfillmentError,
+          });
+          res.status(500).json({ error: 'Credit purchase fulfillment could not be completed.' });
+          return;
+        }
       }
     }
   }
