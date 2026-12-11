@@ -48,6 +48,16 @@ const SUNSET_DUST = [
   { left: '93%', top: '72%', size: 3, delay: 2.4 },
 ] as const;
 
+interface CreditImpactCoin {
+  id: number;
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  delay: number;
+  drift: number;
+}
+
 export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   currentUser,
   posts,
@@ -162,6 +172,11 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
   const [merchantCreditVerificationReference, setMerchantCreditVerificationReference] = useState('');
   const [merchantCreditStatus, setMerchantCreditStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
   const [creditPurchaseCelebration, setCreditPurchaseCelebration] = useState<number | null>(null);
+  const [creditImpactKey, setCreditImpactKey] = useState(0);
+  const [creditImpactCoins, setCreditImpactCoins] = useState<CreditImpactCoin[]>([]);
+  const creditCoinTargetRef = React.useRef<HTMLDivElement | null>(null);
+  const creditPackageRefs = React.useRef<Record<string, HTMLElement | null>>({});
+  const creditImpactTimersRef = React.useRef<number[]>([]);
   const [promotionVerificationReference, setPromotionVerificationReference] = useState('');
   const [promotionVerificationLoading, setPromotionVerificationLoading] = useState(false);
 
@@ -208,6 +223,27 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
         message: `${result.credits ?? 'Your'} credits were added to your wallet.`,
       });
       setCreditPurchaseCelebration(Number(result.credits) || null);
+      const source = result.packageId ? creditPackageRefs.current[result.packageId]?.getBoundingClientRect() : null;
+      const target = creditCoinTargetRef.current?.getBoundingClientRect();
+      if (source && target) {
+        const targetX = target.left + target.width / 2;
+        const targetY = target.top + target.height / 2;
+        const impactCoins = Array.from({ length: 10 }, (_, index) => ({
+          id: Date.now() + index,
+          startX: source.left + source.width * (0.28 + (index % 5) * 0.11),
+          startY: source.top + source.height * (0.42 + (index % 3) * 0.1),
+          targetX,
+          targetY,
+          delay: index * 0.07,
+          drift: (index % 2 === 0 ? 1 : -1) * (34 + (index % 4) * 9),
+        }));
+        creditImpactTimersRef.current.forEach(timer => window.clearTimeout(timer));
+        creditImpactTimersRef.current = impactCoins.map(coin =>
+          window.setTimeout(() => setCreditImpactKey(current => current + 1), (coin.delay + 1.02) * 1000),
+        );
+        creditImpactTimersRef.current.push(window.setTimeout(() => setCreditImpactCoins([]), 1800));
+        setCreditImpactCoins(impactCoins);
+      }
       setMerchantCreditVerificationReference('');
       clearPaymentReferenceFromUrl();
       await refreshMerchantCredits();
@@ -218,6 +254,10 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
       });
     }
   }, [refreshMerchantCredits]);
+
+  useEffect(() => () => {
+    creditImpactTimersRef.current.forEach(timer => window.clearTimeout(timer));
+  }, []);
 
   useEffect(() => {
     if (creditPurchaseCelebration === null) return;
@@ -930,7 +970,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
 
               <div className="relative p-5 sm:p-7 lg:p-8">
                 <div className="flex flex-col gap-7 lg:grid lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:items-center">
-                  <div className="min-w-0">
+                  <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
                     <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
                       <span className="h-px w-7 bg-amber-400/70" />
                       Merchant credits
@@ -938,7 +978,12 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                     <h3 className="mt-3 font-serif text-2xl font-bold text-stone-100 sm:text-3xl">Your publishing wallet</h3>
                     {merchantCredits ? (
                       <div className="mt-6 flex items-center gap-4 sm:gap-6">
-                        <MerchantCreditCoin className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-300/70 shadow-[0_0_45px_rgba(245,158,11,.32)]" />
+                        <div ref={creditCoinTargetRef} className="shrink-0">
+                          <MerchantCreditCoin
+                            impactKey={creditImpactKey}
+                            className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-300/70 shadow-[0_0_45px_rgba(245,158,11,.32)]"
+                          />
+                        </div>
                         <div className="min-w-0">
                           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/70">Available credits</p>
                           <motion.p
@@ -956,7 +1001,9 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                       </div>
                     ) : (
                       <div className="mt-6 flex items-center gap-4">
-                        <MerchantCreditCoin className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-400/30 shadow-[0_0_32px_rgba(245,158,11,.22)]" />
+                        <div ref={creditCoinTargetRef} className="shrink-0">
+                          <MerchantCreditCoin className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-400/30 shadow-[0_0_32px_rgba(245,158,11,.22)]" />
+                        </div>
                         <p className="text-sm text-stone-400">{merchantCreditsLoading ? 'Loading your wallet…' : merchantCreditsError}</p>
                       </div>
                     )}
@@ -987,6 +1034,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                       {(merchantCredits?.packages || []).filter(item => item.isActive).map(item => (
                         <motion.article
                           key={item.id}
+                          ref={element => { creditPackageRefs.current[item.id] = element; }}
                           whileHover={{ y: -3 }}
                           className="group rounded-2xl border border-white/10 bg-black/25 p-4 backdrop-blur-sm transition-colors hover:border-amber-400/35 hover:bg-black/35"
                         >
@@ -1000,13 +1048,13 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                           <div className="mt-3 flex min-h-24 items-center justify-center rounded-xl border border-amber-300/10 bg-[radial-gradient(circle_at_50%_70%,rgba(245,158,11,.16),transparent_62%)]">
                             <CreditPackageArtwork packageId={item.id} />
                           </div>
-                          <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/8 pt-4">
+                          <div className="mt-5 flex flex-col gap-3 border-t border-white/8 pt-4 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                             <span className="text-lg font-black text-amber-300">₦{item.priceNgn.toLocaleString('en-NG')}</span>
                             <button
                               type="button"
                               onClick={() => void startMerchantCreditPayment(item.id)}
                               disabled={Boolean(merchantCreditPurchaseLoading)}
-                              className="min-w-[105px] rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 px-3 py-2.5 text-[11px] font-black text-neutral-950 shadow-[0_8px_24px_rgba(245,158,11,.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="w-full rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 px-3 py-2.5 text-[11px] font-black text-neutral-950 shadow-[0_8px_24px_rgba(245,158,11,.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 min-[420px]:w-auto min-[420px]:min-w-[105px]"
                             >
                               {merchantCreditPurchaseLoading === item.id ? 'Opening…' : 'Buy credits'}
                             </button>
@@ -1069,6 +1117,34 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                       </motion.div>
                     </motion.div>
                   )}
+                </AnimatePresence>
+
+                <AnimatePresence>
+                  {creditImpactCoins.map(coin => (
+                    <motion.span
+                      key={coin.id}
+                      aria-hidden="true"
+                      className="pointer-events-none fixed z-[80] grid h-7 w-7 place-items-center rounded-full border border-amber-100/80 bg-[radial-gradient(circle_at_35%_25%,#fff7c2,#fbbf24_38%,#b45309_78%)] shadow-[0_0_18px_rgba(251,191,36,.75)]"
+                      initial={{
+                        left: coin.startX,
+                        top: coin.startY,
+                        opacity: 0,
+                        scale: 0.45,
+                        rotate: -35,
+                      }}
+                      animate={{
+                        left: [coin.startX, coin.startX + coin.drift, coin.targetX],
+                        top: [coin.startY, coin.startY - 90 - coin.delay * 24, coin.targetY],
+                        opacity: [0, 1, 1, 0],
+                        scale: [0.45, 1, 0.88, 0.18],
+                        rotate: [0, 230, 520],
+                      }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 1.05, delay: coin.delay, ease: [0.18, 0.82, 0.22, 1] }}
+                    >
+                      <span className="text-[8px] font-black text-amber-950">F</span>
+                    </motion.span>
+                  ))}
                 </AnimatePresence>
               </div>
             </section>

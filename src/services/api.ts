@@ -297,7 +297,7 @@ export const api = {
     cache: 'no-store',
     body: JSON.stringify({ packageId }),
   }),
-  verifyMerchantCreditPurchase: (reference: string) => request<{ status: 'successful' | 'pending'; credits?: number }>(`/api/merchant-credits/purchases/verify?reference=${encodeURIComponent(reference)}`),
+  verifyMerchantCreditPurchase: (reference: string) => request<{ status: 'successful' | 'pending'; credits?: number; packageId?: string }>(`/api/merchant-credits/purchases/verify?reference=${encodeURIComponent(reference)}`),
   claimMerchantCreditMission: (missionId: string) => request<{ creditsAwarded: number; alreadyClaimed?: boolean }>(
     `/api/merchant-credits/missions/${encodeURIComponent(missionId)}/claim`,
     { method: 'POST', headers: { 'X-Idempotency-Key': crypto.randomUUID() } },

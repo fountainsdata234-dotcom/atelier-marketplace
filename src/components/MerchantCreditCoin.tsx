@@ -1,10 +1,11 @@
 import { Canvas, useFrame, useLoader } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 
 interface MerchantCreditCoinProps {
   className?: string;
   celebration?: boolean;
+  impactKey?: number;
 }
 
 function createCoinFaceTexture(logo: THREE.Texture) {
@@ -78,18 +79,30 @@ function createCoinFaceTexture(logo: THREE.Texture) {
   return texture;
 }
 
-function CoinMesh({ celebration }: { celebration: boolean }) {
+function CoinMesh({ celebration, impactKey = 0 }: { celebration: boolean; impactKey?: number }) {
   const coinRef = useRef<THREE.Group>(null);
+  const impactStrength = useRef(0);
   const logoTexture = useLoader(THREE.TextureLoader, '/logo.png');
   const faceTexture = useMemo(() => createCoinFaceTexture(logoTexture), [logoTexture]);
 
+  useEffect(() => {
+    if (impactKey > 0) impactStrength.current = 1;
+  }, [impactKey]);
+
   useFrame((state, delta) => {
     if (!coinRef.current) return;
+    impactStrength.current = Math.max(0, impactStrength.current - delta * 1.8);
     coinRef.current.rotation.y += delta * (celebration ? 2.8 : 0.72);
     coinRef.current.rotation.x = THREE.MathUtils.lerp(
       coinRef.current.rotation.x,
-      celebration ? -0.16 : -0.22 + Math.sin(state.clock.elapsedTime * 0.8) * 0.04,
+      (celebration ? -0.16 : -0.22 + Math.sin(state.clock.elapsedTime * 0.8) * 0.04)
+        + Math.sin(state.clock.elapsedTime * 38) * impactStrength.current * 0.12,
       0.08,
+    );
+    coinRef.current.rotation.z = THREE.MathUtils.lerp(
+      coinRef.current.rotation.z,
+      Math.sin(state.clock.elapsedTime * 31) * impactStrength.current * 0.09,
+      0.16,
     );
     coinRef.current.position.y = Math.sin(state.clock.elapsedTime * 1.15) * (celebration ? 0.08 : 0.035);
   });
@@ -102,19 +115,11 @@ function CoinMesh({ celebration }: { celebration: boolean }) {
         <meshStandardMaterial attach="material-1" map={faceTexture} metalness={0.72} roughness={0.23} />
         <meshStandardMaterial attach="material-2" map={faceTexture} metalness={0.72} roughness={0.23} />
       </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.152]}>
-        <torusGeometry args={[1.17, 0.035, 12, 96]} />
-        <meshStandardMaterial color="#fde68a" metalness={0.95} roughness={0.16} />
-      </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -0.152]}>
-        <torusGeometry args={[1.17, 0.035, 12, 96]} />
-        <meshStandardMaterial color="#92400e" metalness={0.95} roughness={0.18} />
-      </mesh>
     </group>
   );
 }
 
-export function MerchantCreditCoin({ className = '', celebration = false }: MerchantCreditCoinProps) {
+export function MerchantCreditCoin({ className = '', celebration = false, impactKey = 0 }: MerchantCreditCoinProps) {
   return (
     <div
       className={`aspect-square min-h-0 shrink-0 overflow-hidden rounded-full ${className}`}
@@ -130,7 +135,7 @@ export function MerchantCreditCoin({ className = '', celebration = false }: Merc
         <ambientLight intensity={1.7} />
         <directionalLight position={[3, 4, 5]} intensity={3.4} color="#fff1bd" castShadow />
         <pointLight position={[-3, -1, 4]} intensity={2.2} color="#fb923c" />
-        <CoinMesh celebration={celebration} />
+        <CoinMesh celebration={celebration} impactKey={impactKey} />
       </Canvas>
     </div>
   );

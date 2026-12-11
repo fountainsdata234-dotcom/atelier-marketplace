@@ -3544,7 +3544,7 @@ app.get('/api/merchant-credits/purchases/verify', requireAuth, requireActiveAcco
   }
   const { data: payment, error: paymentError } = await supabase
     .from('merchant_credit_purchases')
-    .select('user_id,amount_kobo,currency,credits,status')
+    .select('user_id,package_key,amount_kobo,currency,credits,status')
     .eq('reference', reference)
     .maybeSingle();
   if (paymentError) {
@@ -3557,7 +3557,7 @@ app.get('/api/merchant-credits/purchases/verify', requireAuth, requireActiveAcco
     return;
   }
   if (payment.status === 'successful') {
-    res.json({ status: 'successful', credits: Number(payment.credits) });
+    res.json({ status: 'successful', credits: Number(payment.credits), packageId: String(payment.package_key || '') });
     return;
   }
   if (payment.status === 'refunded' || payment.status === 'failed' || payment.status === 'abandoned') {
@@ -3600,6 +3600,7 @@ app.get('/api/merchant-credits/purchases/verify', requireAuth, requireActiveAcco
     res.json({
       status: 'successful',
       credits: Number((data as Record<string, unknown> | null)?.credits_granted || payment.credits),
+      packageId: String(payment.package_key || ''),
     });
   } catch (error) {
     console.error('Credit purchase fulfillment failed.', error);
