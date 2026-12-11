@@ -1692,7 +1692,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div>
               <h2 className="text-xl font-serif font-bold">3 Promotion / Premium Plan Templates</h2>
               <p className={`text-xs ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
-                Paystack terms are fixed at 30, 180, and 365 days for ₦5,000, ₦25,000, and ₦50,000. Only the card badge and color are customizable.
+                Paystack terms are fixed at 30, 180, and 365 days for ₦7,500, ₦30,000, and ₦60,000, with 75, 400, and 900 purchased credits. Only the card badge and color are customizable.
               </p>
             </div>
 
@@ -1781,7 +1781,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div className="rounded-lg border border-neutral-700/70 bg-neutral-800/40 p-3 text-[10px] leading-relaxed text-neutral-400">
-                  Each active plan includes promoted marketplace discovery, the promoted seller rail, listing/profile badges, 24-hour photo/video stories, and 10 collection slots. Purchased collection slots remain additional.
+                  Each active plan includes promoted marketplace discovery, the promoted seller rail, listing/profile badges, 24-hour photo/video stories, 10 collection publications, and purchased credits: Starter 75, Professional 400, Premium 900.
                 </div>
 
               </div>

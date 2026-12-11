@@ -41,6 +41,7 @@ export interface CreditWalletSnapshot {
   };
   packages: CreditPackage[];
   history: CreditLedgerEntry[];
+  historyNextCursor: string | null;
   missions: CreditMission[];
 }
 
@@ -84,6 +85,7 @@ function isCreditWalletSnapshot(value: unknown): value is CreditWalletSnapshot {
     && Number.isFinite(wallet.totalCredits)
     && Array.isArray(value.packages)
     && Array.isArray(value.history)
+    && (value.historyNextCursor === null || typeof value.historyNextCursor === 'string')
     && Array.isArray(value.missions);
 }
 
@@ -127,8 +129,9 @@ async function request<T>(
   }
 }
 
-export async function fetchCreditWallet(accessToken: string): Promise<CreditWalletSnapshot> {
-  const value: unknown = await request('/api/merchant-credits', accessToken);
+export async function fetchCreditWallet(accessToken: string, cursor?: string): Promise<CreditWalletSnapshot> {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  const value: unknown = await request(`/api/merchant-credits${query}`, accessToken);
   if (!isCreditWalletSnapshot(value)) {
     throw new Error('The wallet service returned an unexpected response.');
   }

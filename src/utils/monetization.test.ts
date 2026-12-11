@@ -21,9 +21,9 @@ describe('merchant monetization terms', () => {
     expect(POST_SLOT_PRICE_KOBO).toBe(5_000);
     expect(MAX_POST_SLOTS_PER_PURCHASE).toBe(50);
     expect(PROMOTION_PLANS).toEqual({
-      starter: { amount: 500_000, durationDays: 30 },
-      professional: { amount: 2_500_000, durationDays: 180 },
-      premium: { amount: 5_000_000, durationDays: 365 },
+      starter: { amount: 750_000, durationDays: 30, credits: 75, label: 'Starter' },
+      professional: { amount: 3_000_000, durationDays: 180, credits: 400, label: 'Professional' },
+      premium: { amount: 6_000_000, durationDays: 365, credits: 900, label: 'Premium' },
     });
   });
 });

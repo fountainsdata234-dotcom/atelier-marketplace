@@ -1786,10 +1786,31 @@ export async function updateReviewReport(options: {
   if (error) throw normalizeError(error);
 }
 
-export async function getMessages(userId: string): Promise<MessageRecord[]> {
-  const { data, error } = await requireClient().from('messages').select('*').or(`sender_id.eq.${userId},recipient_id.eq.${userId}`).order('timestamp', { ascending: false }).limit(500);
+export async function getMessages(
+  userId: string,
+  cursor?: { timestamp: string; id: string },
+): Promise<{ items: MessageRecord[]; nextCursor: string | null }> {
+  let query = requireClient().from('messages')
+    .select('*')
+    .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+    .order('timestamp', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(51);
+  if (cursor) {
+    query = query.or(
+      `timestamp.lt.${cursor.timestamp},and(timestamp.eq.${cursor.timestamp},id.lt.${cursor.id})`,
+    );
+  }
+  const { data, error } = await query;
   if (error) throw normalizeError(error);
-  return (data || []).reverse();
+  const rows = (data || []).slice(0, 50);
+  const nextCursor = data && data.length > 50
+    ? Buffer.from(JSON.stringify({
+      timestamp: String(rows[rows.length - 1].timestamp),
+      id: String(rows[rows.length - 1].id),
+    })).toString('base64url')
+    : null;
+  return { items: rows.reverse(), nextCursor };
 }
 
 export async function getUnreadInboxCount(userId: string): Promise<number> {
@@ -1815,12 +1836,8 @@ export async function markMessagesRead(userId: string): Promise<void> {
 }
 
 export async function deleteInboxRecordsOlderThan(cutoff: string): Promise<void> {
-  const [messages, notifications] = await Promise.all([
-    requireClient().from('messages').delete().lt('timestamp', cutoff),
-    requireClient().from('notifications').delete().lt('created_at', cutoff),
-  ]);
-  if (messages.error) throw normalizeError(messages.error);
-  if (notifications.error) throw normalizeError(notifications.error);
+  const { error } = await requireClient().from('notifications').delete().lt('created_at', cutoff);
+  if (error) throw normalizeError(error);
 }
 
 export async function getFabricRequests(userId: string): Promise<FabricRequestRecord[]> {
@@ -1879,6 +1896,13 @@ export async function savePushToken(userId: string, token: string): Promise<void
   const hash = await import('node:crypto').then(({ createHash }) => createHash('sha256').update(token).digest('hex'));
   const { error } = await requireClient().from('push_tokens').upsert({ token_hash: hash, user_id: userId, token }, { onConflict: 'token_hash' });
   if (error) throw normalizeError(error);
+}
+
+export async function getPushTokenOwner(token: string): Promise<string | null> {
+  const hash = await import('node:crypto').then(({ createHash }) => createHash('sha256').update(token).digest('hex'));
+  const { data, error } = await requireClient().from('push_tokens').select('user_id').eq('token_hash', hash).maybeSingle();
+  if (error) throw normalizeError(error);
+  return data ? String(data.user_id) : null;
 }
 
 export async function removePushToken(userId: string, token: string): Promise<void> {

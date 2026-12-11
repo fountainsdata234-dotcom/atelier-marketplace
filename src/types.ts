@@ -115,6 +115,7 @@ export interface User {
   avatarUrl?: string;
   isPromoted: boolean;
   promotionExpiresAt?: string;
+  promotionCollectionSlots?: number;
   collectionSlotsPurchased?: number;
   promotionTargeting?: PromotionTargeting;
   isBlocked: boolean;
@@ -460,7 +461,8 @@ export interface DirectMessage {
   content: string;
   timestamp: string;
   isRead: boolean;
-  type?: 'chat' | 'general';
+  type?: 'chat' | 'general' | 'client_request' | 'transaction';
+  metadata?: Record<string, unknown>;
 }
 
 export type FabricRequestStatus = 'new' | 'reviewed' | 'quoted' | 'closed';

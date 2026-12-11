@@ -55,6 +55,7 @@ export interface MerchantCreditSnapshot {
   };
   packages: MerchantCreditPackage[];
   history: Array<{ id: string; action: string; credits: number; createdAt: string; description: string }>;
+  historyNextCursor: string | null;
   missions: MerchantCreditMission[];
 }
 
@@ -700,13 +701,15 @@ export const api = {
   getNotifications: () => request<AppNotification[]>('/api/notifications'),
   markNotificationsRead: () => request<void>('/api/notifications/read', { method: 'POST' }),
   getUnreadInboxCount: () => request<{ count: number }>('/api/inbox/unread-count'),
-  getMessages: () => request<DirectMessage[]>('/api/messages'),
+  getMessages: (cursor?: string) => request<{ items: DirectMessage[]; nextCursor: string | null }>(
+    `/api/messages${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+  ),
   registerPushToken: (token: string) => request<{ ok: boolean }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ token }) }),
   removePushToken: (token: string) => request<void>('/api/push/subscribe', { method: 'DELETE', body: JSON.stringify({ token }) }),
   deleteMessage: (messageId: string) => request<void>(`/api/admin/messages/${messageId}`, { method: 'DELETE' }),
   sendBroadcast: (broadcast: Pick<BroadcastMessage, 'sender' | 'target' | 'title' | 'body'>) => request<BroadcastMessage>('/api/admin/broadcast', { method: 'POST', body: JSON.stringify(broadcast) }),
   markMessagesRead: () => request<void>('/api/messages/read', { method: 'POST' }),
-  sendMessage: (message: Omit<DirectMessage, 'id' | 'timestamp' | 'isRead'>) => request<DirectMessage>('/api/messages', { method: 'POST', body: JSON.stringify(message) }),
+  sendMessage: (message: Pick<DirectMessage, 'recipientId' | 'postId' | 'postTitle' | 'content'>) => request<DirectMessage>('/api/messages', { method: 'POST', body: JSON.stringify(message) }),
   createFabricRequest: (requestData: Omit<FabricRequest, 'id' | 'status' | 'createdAt' | 'updatedAt'>) => request<FabricRequest>('/api/fabric-requests', { method: 'POST', body: JSON.stringify(requestData) }),
   getFabricRequests: () => request<FabricRequest[]>('/api/fabric-requests'),
   updateFabricRequestStatus: (requestId: string, status: FabricRequest['status']) => request<FabricRequest>(`/api/fabric-requests/${requestId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),

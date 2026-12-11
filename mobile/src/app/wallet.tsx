@@ -66,6 +66,7 @@ export default function WalletScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [busyAction, setBusyAction] = useState('');
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [pendingReference, setPendingReference] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [notice, setNotice] = useState('');
@@ -216,6 +217,28 @@ export default function WalletScreen() {
       if (/connection|unavailable|network|respond/i.test(friendlyError(error))) setIsOffline(true);
     } finally {
       setBusyAction('');
+    }
+  };
+
+  const loadOlderHistory = async () => {
+    if (!session?.access_token || !snapshot?.historyNextCursor || historyLoading || isOffline) return;
+    setHistoryLoading(true);
+    setErrorMessage('');
+    try {
+      const older = await fetchCreditWallet(session.access_token, snapshot.historyNextCursor);
+      const merged = {
+        ...snapshot,
+        history: [...snapshot.history, ...older.history.filter(item =>
+          !snapshot.history.some(existing => existing.id === item.id),
+        )],
+        historyNextCursor: older.historyNextCursor,
+      };
+      setSnapshot(merged);
+      await cacheCreditWallet(session.user.id, merged);
+    } catch (error) {
+      setErrorMessage(friendlyError(error));
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
@@ -449,7 +472,7 @@ export default function WalletScreen() {
             <View style={styles.sectionHeading}>
               <Text style={styles.sectionTitle}>Recent activity</Text>
             </View>
-            {snapshot.history.length ? snapshot.history.slice(0, 20).map((entry) => (
+            {snapshot.history.length ? snapshot.history.map((entry) => (
               <View key={entry.id} style={styles.historyRow}>
                 <View style={styles.historyCopy}>
                   <Text style={styles.historyTitle}>{entry.description}</Text>
@@ -462,6 +485,18 @@ export default function WalletScreen() {
             )) : (
               <Text style={styles.body}>Credit activity will appear here after your first wallet transaction.</Text>
             )}
+            {snapshot.historyNextCursor ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={historyLoading || isOffline}
+                onPress={() => void loadOlderHistory()}
+                style={[styles.secondaryButton, (historyLoading || isOffline) && styles.disabled]}
+              >
+                {historyLoading
+                  ? <ActivityIndicator color={COLORS.gold} />
+                  : <Text style={styles.secondaryButtonText}>Load older activity</Text>}
+              </Pressable>
+            ) : null}
           </>
         ) : !isLoading ? (
           <View style={styles.emptyState}>
