@@ -34,7 +34,7 @@ begin
     ) then
     raise exception 'Promotion fields are managed by verified payment fulfillment'
       using errcode = '42501';
-  end;
+  end if;
   return new;
 end;
 $$;
@@ -54,7 +54,7 @@ begin
   if coalesce(auth.role(), '') <> 'service_role' then
     raise exception 'Mailbox writes are restricted to the server'
       using errcode = '42501';
-  end;
+  end if;
   if tg_op = 'DELETE' then
     return old;
   end if;
