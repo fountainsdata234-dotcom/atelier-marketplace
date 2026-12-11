@@ -27,6 +27,7 @@ set search_path = ''
 as $$
 begin
   if coalesce(auth.role(), '') <> 'service_role'
+    and current_user not in ('postgres', 'supabase_admin')
     and (
       new.is_promoted is distinct from old.is_promoted
       or new.promotion_expires_at is distinct from old.promotion_expires_at
@@ -51,7 +52,8 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  if coalesce(auth.role(), '') <> 'service_role' then
+  if coalesce(auth.role(), '') <> 'service_role'
+    and current_user not in ('postgres', 'supabase_admin') then
     raise exception 'Mailbox writes are restricted to the server'
       using errcode = '42501';
   end if;
