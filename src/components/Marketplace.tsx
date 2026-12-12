@@ -1840,7 +1840,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
           )}
           {trendingLoading && <p className="px-4 pt-4 text-xs text-neutral-400 sm:px-5" role="status">Loading popular pieces…</p>}
           {trendingPosts.length > 0 && (
-            <div id="marketplace-trends-list" className="marketplace-masonry scroll-mt-24 grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-3">
+            <div id="marketplace-trends-list" className="marketplace-masonry scroll-mt-24 grid grid-cols-1 gap-4 p-4 min-[360px]:grid-cols-2 sm:p-5 lg:grid-cols-3">
               {trendingPosts.map((post, index) => {
                 const imageSource = getPostImageSource(post);
                 const isLiked = currentUser ? post.likes.includes(currentUser.id) : false;
@@ -1848,19 +1848,15 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                 const price = post.priceMin ?? (post.pricing?.basic || null);
                 const currency = post.currency || post.pricing?.currency || post.authorLocation.currency || 'USD';
                 return (
-                  <motion.article
+                  <article
                     key={post.id}
                     data-marketplace-listing-id={post.id}
                     data-marketplace-seller-id={post.authorId}
-                    layout
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.25, delay: Math.min(index, 5) * 0.04 }}
                     onClick={event => {
                       if ((event.target as HTMLElement).closest('button, a')) return;
                       openListing(post);
                     }}
-                    className={`marketplace-card feed-card-wave mb-3 break-inside-avoid overflow-hidden rounded-[1.5rem] border transition-all ${
+                    className={`marketplace-card feed-card-wave flex-col overflow-hidden rounded-[1.5rem] border transition-all ${
                       isDarkMode ? 'border-neutral-800/90 bg-[#121316] hover:border-orange-400/50' : 'border-neutral-200/90 bg-white shadow-sm hover:border-orange-400/60'
                     } ${post.isPromoted ? 'border-amber-400/70 shadow-[0_18px_42px_rgba(251,191,36,0.14)]' : ''}`}
                   >
@@ -1921,13 +1917,13 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     </div>
 
                     <div className="flex items-center justify-between gap-2 border-t border-neutral-800/60 bg-neutral-900/20 px-3 py-2">
-                      <button type="button" disabled={pendingActions.has(post.id)} aria-pressed={isLiked} aria-label={`${isLiked ? 'Unlike' : 'Like'} ${post.title}`} onClick={() => handleLike(post.id)} className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all ${isLiked ? 'border border-red-500/30 bg-red-500/15 text-red-400' : 'bg-neutral-800/40 text-neutral-400 hover:bg-neutral-800 hover:text-red-400'}`}>
-                        <Heart className={`h-4 w-4 ${isLiked ? 'fill-red-400' : ''}`} /><span>{getLikeCount(post)}</span>
+                      <button type="button" disabled={pendingActions.has(post.id)} aria-pressed={isLiked} aria-label={`${isLiked ? 'Unlike' : 'Like'} ${post.title}`} onClick={() => handleLike(post.id)} className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-semibold transition-all sm:flex sm:w-auto sm:gap-1.5 sm:px-3 sm:py-2 ${isLiked ? 'border border-red-500/30 bg-red-500/15 text-red-400' : 'bg-neutral-800/40 text-neutral-400 hover:bg-neutral-800 hover:text-red-400'}`}>
+                        <Heart className={`h-4 w-4 ${isLiked ? 'fill-red-400' : ''}`} /><span className="hidden sm:inline">{getLikeCount(post)}</span>
                       </button>
-                      {getWhatsAppUrl(post) ? <button type="button" onClick={() => openWhatsApp(post)} className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"><Phone className="h-3.5 w-3.5" /><span>WhatsApp</span></button> : <span className="text-[10px] text-neutral-500">WhatsApp unavailable</span>}
+                      {getWhatsAppUrl(post) ? <button type="button" onClick={() => openWhatsApp(post)} aria-label="Contact seller on WhatsApp" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 sm:flex sm:w-auto sm:items-center sm:gap-1.5 sm:px-3 sm:py-2"><Phone className="h-3.5 w-3.5" /><span className="hidden sm:inline">WhatsApp</span></button> : null}
                     </div>
 
-                  </motion.article>
+                  </article>
                 );
               })}
             </div>
@@ -2207,7 +2203,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                 </div>
               )}
               {similarListings.length > 0 && (
-                <div className="marketplace-masonry mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="marketplace-masonry mt-4 grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 lg:grid-cols-3">
                   {similarListings.map(post => {
                     const imageSource = getPostImageSource(post);
                     return (
@@ -2278,7 +2274,9 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
             return (
               <React.Fragment key={post.id}>
               {shouldShowPromotedRail && (
-                <PromotedTailorRail users={users} isDarkMode={isDarkMode} onSelectSeller={onSelectSeller} />
+                <div className="marketplace-feed-insert">
+                  <PromotedTailorRail users={users} isDarkMode={isDarkMode} onSelectSeller={onSelectSeller} />
+                </div>
               )}
               <article
                 data-marketplace-listing-id={post.id}
@@ -2287,7 +2285,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                   if ((event.target as HTMLElement).closest('button, a, input, textarea, select')) return;
                   openListing(post);
                 }}
-                className={`marketplace-card feed-card-wave break-inside-avoid rounded-[1.5rem] border overflow-hidden transition-all group flex flex-col justify-between ${
+                className={`marketplace-card feed-card-wave rounded-[1.5rem] border overflow-hidden transition-all group flex flex-col justify-between ${
                   isDarkMode
                     ? 'bg-[#121316] border-neutral-800/90 hover:border-amber-500/40'
                     : 'bg-white border-neutral-200/90 hover:border-amber-500/40 shadow-sm'
@@ -2345,7 +2343,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     </span>
                     {post.categoryId && <span className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold capitalize ${isDarkMode ? 'border-neutral-800 bg-neutral-950/85 text-white' : 'border-neutral-200 bg-white/90 text-neutral-800'}`}>{post.categoryId.replace(/[-_]/g, ' ')}</span>}
                   </div>
-                  <div className="absolute right-3 top-3 z-20 flex flex-row gap-4">
+                  <div className="absolute right-2 top-2 z-20 flex flex-row gap-1 sm:right-3 sm:top-3 sm:gap-4">
                     <button
                       type="button"
                       onClick={event => handleSave(post, event.currentTarget)}
@@ -2353,7 +2351,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       aria-pressed={isSaved}
                       aria-label={`${isSaved ? 'Remove saved listing' : 'Save listing'}: ${post.title}`}
                       title={isSaved ? 'Remove from saved listings' : 'Save listing'}
-                      className={`grid h-11 w-11 place-items-center rounded-full backdrop-blur-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      className={`grid h-9 w-9 place-items-center rounded-full backdrop-blur-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:h-11 sm:w-11 ${
                         isSaved
                           ? 'bg-amber-500 text-neutral-950 font-bold shadow'
                           : 'border border-white/20 bg-black/70 text-white hover:bg-black/90'
@@ -2387,7 +2385,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       disabled={pendingActions.has(`feedback-${post.id}`)}
                       aria-label={`Show me fewer listings like ${post.title}`}
                       title="Not interested"
-                      className="grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-md hover:bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      className="grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-md hover:bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:h-11 sm:w-11"
                     >
                       <EyeOff className="h-4 w-4" />
                     </button>}
@@ -2396,14 +2394,14 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                 </div>
 
                 <div className="space-y-3 p-3.5 sm:p-4">
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                     <div className="min-w-0">
                       <button type="button" onClick={() => openListing(post)} className="block max-w-full text-left">
                         <h3 className={`line-clamp-2 text-sm font-semibold leading-snug ${isDarkMode ? 'text-white' : 'text-neutral-900'}`}>{post.title}</h3>
                       </button>
                       <p className="mt-1 text-[10px] text-neutral-500">{listingTypeLabel}{locationLabel ? ` · ${locationLabel}` : ''}</p>
                     </div>
-                    <span className="shrink-0 text-right text-xs font-bold text-amber-600">{priceLabel}</span>
+                    <span className="max-w-full break-words text-left text-[11px] font-bold leading-snug text-amber-600 sm:shrink-0 sm:text-right sm:text-xs">{priceLabel}</span>
                   </div>
                   {post.description && <p className={`line-clamp-2 text-[11px] leading-relaxed ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>{post.description}</p>}
                   <div className={`flex items-center justify-between gap-2 border-t pt-3 ${isDarkMode ? 'border-neutral-800' : 'border-neutral-100'}`}>
@@ -2413,22 +2411,22 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       aria-label={`${isLiked ? 'Unlike' : 'Like'} ${post.title}`}
                       aria-pressed={isLiked}
                       onClick={() => handleLike(post.id)}
-                      className={`flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold ${
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-semibold sm:w-auto sm:px-2.5 ${
                         isLiked ? 'border-red-300/50 bg-red-50 text-red-600' : isDarkMode ? 'border-neutral-700 text-neutral-300 hover:bg-neutral-800' : 'border-neutral-200 text-neutral-600 hover:bg-neutral-100'
                       }`}
                     >
                       <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
-                      {likeCount > 0 && <span>{likeCount}</span>}
+                      {likeCount > 0 && <span className="hidden sm:inline">{likeCount}</span>}
                     </button>
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                       {getWhatsAppUrl(post) && (
-                        <button type="button" onClick={() => openWhatsApp(post)} className="flex h-9 items-center gap-1.5 rounded-full bg-emerald-600 px-3 text-xs font-bold text-white transition-colors hover:bg-emerald-500">
+                        <button type="button" onClick={() => openWhatsApp(post)} aria-label="Contact seller on WhatsApp" title="Contact seller on WhatsApp" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-emerald-600 text-xs font-bold text-white transition-colors hover:bg-emerald-500 sm:flex sm:w-auto sm:items-center sm:gap-1.5 sm:px-3">
                           <Phone className="h-4 w-4" />
-                          <span>WhatsApp</span>
+                          <span className="hidden sm:inline">WhatsApp</span>
                         </button>
                       )}
-                      <button type="button" onClick={() => openListing(post)} className={`flex h-9 items-center gap-1 rounded-full border px-3 text-xs font-semibold transition-colors ${isDarkMode ? 'border-neutral-700 text-neutral-200 hover:border-amber-400' : 'border-neutral-200 text-neutral-700 hover:border-amber-500'}`}>
-                        Details <ChevronRight className="h-4 w-4" />
+                      <button type="button" onClick={() => openListing(post)} aria-label={`View details for ${post.title}`} title="View listing details" className={`grid h-9 w-9 shrink-0 place-items-center rounded-full border text-xs font-semibold transition-colors sm:flex sm:w-auto sm:gap-1 sm:px-3 ${isDarkMode ? 'border-neutral-700 text-neutral-200 hover:border-amber-400' : 'border-neutral-200 text-neutral-700 hover:border-amber-500'}`}>
+                        <span className="hidden sm:inline">Details</span><ChevronRight className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -2441,7 +2439,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
 
               </article>
               {activeFeedView !== 'newest' && (postIndex + 1) % 12 === 0 && postIndex + 1 < visiblePosts.length && (Math.floor((postIndex + 1) / 6) % 3 !== 2) && (
-                <div className="marketplace-feed-insert sm:col-span-2 lg:col-span-3">
+                <div className="marketplace-feed-insert">
                   <MarketplaceInterlude posts={visiblePosts} users={users} isDarkMode={isDarkMode} onSelectSeller={onSelectSeller} />
                 </div>
               )}
@@ -2451,7 +2449,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                 const collection = visibleSellerCollections[(discoveryBatch - 1) % Math.max(visibleSellerCollections.length, 1)];
                 const tailor = topTailors[(discoveryBatch - 1) % Math.max(topTailors.length, 1)];
                 return (
-                  <div className="marketplace-feed-insert sm:col-span-2 lg:col-span-3">
+                  <div className="marketplace-feed-insert">
                     {discoveryBatch % 3 === 1 && category && (
                       <DiscoveryCarousel posts={category.posts} isDarkMode={isDarkMode} onSelectPost={openListing} />
                     )}
@@ -2537,7 +2535,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
       )}
 
       {feedHasMore && <div ref={feedLoadMoreSentinelRef} aria-hidden="true" className="h-px" />}
-      {feedLoadingMore && <p role="status" className="pb-3 text-center text-xs text-neutral-500">Loading more listings…</p>}
+      {feedLoadingMore && <p role="status" className="sr-only">Loading more listings…</p>}
       </section>
 
       {showAllCollections && (

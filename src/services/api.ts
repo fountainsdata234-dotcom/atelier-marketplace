@@ -47,6 +47,9 @@ export interface MerchantCreditSnapshot {
     used: number;
     freeSlots: number;
     remainingFreeSlots: number;
+    paidListingsAvailable: number;
+    totalAvailableListings: number;
+    creditsPerListing: number | null;
   };
   wallet: {
     purchasedCredits: number;
