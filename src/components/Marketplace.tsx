@@ -2243,10 +2243,12 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
       ) : (
         <div className="marketplace-feed-grid">
           {visiblePosts.map((post, postIndex) => {
-            const shouldShowInterlude = activeFeedView !== 'newest' && (postIndex + 1) % 48 === 0;
+            const listingCount = postIndex + 1;
+            const shouldShowInterlude = activeFeedView !== 'newest'
+              && listingCount >= 12
+              && (listingCount - 12) % 24 === 0;
             const shouldShowDiscovery = activeFeedView !== 'newest'
-              && (postIndex + 1) % 24 === 0
-              && !shouldShowInterlude;
+              && listingCount % 24 === 0;
             const isLiked = currentUser ? post.likes.includes(currentUser.id) : false;
             const isSaved = currentUser ? post.saves.includes(currentUser.id) : false;
             const likeCount = post.likeCount ?? post.likes.length;
