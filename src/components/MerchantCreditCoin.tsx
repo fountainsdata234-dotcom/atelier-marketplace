@@ -27,12 +27,6 @@ function createCoinFaceTexture(logo: THREE.Texture) {
   context.arc(center, center, radius, 0, Math.PI * 2);
   context.fill();
 
-  context.strokeStyle = '#fef3c7';
-  context.lineWidth = 18;
-  context.beginPath();
-  context.arc(center, center, 414, 0, Math.PI * 2);
-  context.stroke();
-
   context.save();
   context.translate(center, center);
   context.fillStyle = '#fff7d6';

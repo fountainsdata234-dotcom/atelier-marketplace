@@ -16,7 +16,7 @@ import { animateActionFeedback } from '../utils/actionFeedback';
 import { SearchableLocationField } from './SearchableLocationField';
 import { PostImage } from './PostImage';
 import { ContentSkeleton } from './ContentSkeleton';
-import { PromotedTailorRail, StoryRail } from './StoryRail';
+import { StoryRail } from './StoryRail';
 import { StyleReferenceGallery } from './StyleReferenceGallery';
 
 interface MarketplaceProps {
@@ -2241,15 +2241,15 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
           )}
         </div>
       ) : (
-        <div className="marketplace-feed-masonry">
+        <div className="marketplace-feed-grid">
           {visiblePosts.map((post, postIndex) => {
-            const daySeed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, ''));
-            const railInterval = 5 + ((daySeed * 7 + Math.max(0, visiblePosts.length) * 3) % 6);
-            const shouldShowPromotedRail = activeFeedView !== 'newest' && postIndex > 0 && postIndex % railInterval === 0;
+            const shouldShowInterlude = activeFeedView !== 'newest' && (postIndex + 1) % 48 === 0;
+            const shouldShowDiscovery = activeFeedView !== 'newest'
+              && (postIndex + 1) % 24 === 0
+              && !shouldShowInterlude;
             const isLiked = currentUser ? post.likes.includes(currentUser.id) : false;
             const isSaved = currentUser ? post.saves.includes(currentUser.id) : false;
             const likeCount = post.likeCount ?? post.likes.length;
-            const saveCount = post.saveCount ?? post.saves.length;
             const details = (post.listingDetails || {}) as Record<string, unknown>;
             const priceMin = post.priceMin ?? (post.pricing?.basic || null);
             const priceMax = post.priceMax ?? priceMin;
@@ -2273,11 +2273,6 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
 
             return (
               <React.Fragment key={post.id}>
-              {shouldShowPromotedRail && (
-                <div className="marketplace-feed-insert">
-                  <PromotedTailorRail users={users} isDarkMode={isDarkMode} onSelectSeller={onSelectSeller} />
-                </div>
-              )}
               <article
                 data-marketplace-listing-id={post.id}
                 data-marketplace-seller-id={post.authorId}
@@ -2285,13 +2280,13 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                   if ((event.target as HTMLElement).closest('button, a, input, textarea, select')) return;
                   openListing(post);
                 }}
-                className={`marketplace-card feed-card-wave rounded-[1.5rem] border overflow-hidden transition-all group flex flex-col justify-between ${
+                className={`marketplace-card feed-card-wave overflow-hidden rounded-xl border transition-all group flex flex-col sm:rounded-2xl ${
                   isDarkMode
                     ? 'bg-[#121316] border-neutral-800/90 hover:border-amber-500/40'
                     : 'bg-white border-neutral-200/90 hover:border-amber-500/40 shadow-sm'
                 } ${post.isPromoted ? 'border-amber-400/70 shadow-[0_18px_42px_rgba(251,191,36,0.14)]' : ''}`}
               >
-                <div className={`flex items-center justify-between gap-2 px-3 py-3 ${isDarkMode ? 'bg-[#121316]' : 'bg-white'}`}>
+                <div className={`hidden items-center justify-between gap-2 px-3 py-2.5 sm:flex ${isDarkMode ? 'bg-[#121316]' : 'bg-white'}`}>
                   <button type="button" onClick={() => {
                     const author = userById.get(post.authorId);
                     if (author) onSelectSeller(author);
@@ -2314,12 +2309,12 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     <PostImage
                       src={postImageSource}
                       alt={post.title}
-                      className="w-full cursor-pointer bg-white"
+                      className="aspect-[2/3] w-full cursor-pointer bg-white sm:aspect-[4/5]"
                       imageClassName="transition-transform duration-500 group-hover/img:scale-[1.02]"
                       referrerPolicy="no-referrer"
                       loading="lazy"
                       decoding="async"
-                      fit="natural"
+                      fit="cover"
                       draggable={false}
                       onContextMenu={(event) => event.preventDefault()}
                       onClick={() => openListing(post)}
@@ -2329,7 +2324,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     <div
                       role="img"
                       aria-label={`Image unavailable for ${post.title}`}
-                      className="flex aspect-[4/5] min-h-48 flex-col items-center justify-center gap-2 bg-neutral-900/80 text-neutral-500"
+                      className="flex aspect-[2/3] min-h-0 flex-col items-center justify-center gap-2 bg-neutral-900/80 text-neutral-500 sm:aspect-[4/5]"
                     >
                       <Scissors aria-hidden="true" className="h-8 w-8 text-amber-500/70" />
                       <span className="text-xs">Listing image unavailable</span>
@@ -2337,13 +2332,34 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                   )}
 
                   {/* Top image overlay badges */}
-                  <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                  <div className="absolute left-2.5 top-2.5 z-20 hidden flex-wrap gap-1.5 sm:flex">
                     <span className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold ${isDarkMode ? 'border-neutral-800 bg-neutral-950/85 text-white' : 'border-neutral-200 bg-white/90 text-neutral-800'}`}>
                       {listingTypeLabel}
                     </span>
                     {post.categoryId && <span className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold capitalize ${isDarkMode ? 'border-neutral-800 bg-neutral-950/85 text-white' : 'border-neutral-200 bg-white/90 text-neutral-800'}`}>{post.categoryId.replace(/[-_]/g, ' ')}</span>}
                   </div>
-                  <div className="absolute right-2 top-2 z-20 flex flex-row gap-1 sm:right-3 sm:top-3 sm:gap-4">
+                  <div className="absolute inset-x-2 top-2 z-20 flex items-start justify-between gap-1 sm:hidden">
+                    <div className="flex min-w-0 flex-wrap gap-1">
+                      <span className="max-w-[4.5rem] truncate rounded-full border border-white/15 bg-black/55 px-2 py-1 text-[8px] font-semibold text-white backdrop-blur-sm">
+                        {listingTypeLabel}
+                      </span>
+                      {post.isPromoted && <span className="max-w-[4rem] truncate rounded-full bg-amber-400 px-2 py-1 text-[8px] font-bold text-neutral-950">Promoted</span>}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {post.categoryId && (
+                        <span className="max-w-[4rem] truncate rounded-full border border-white/15 bg-black/55 px-2 py-1 text-[8px] font-semibold capitalize text-white backdrop-blur-sm">
+                          {post.categoryId.replace(/[-_]/g, ' ')}
+                        </span>
+                      )}
+                      {post.rating > 0 && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-black/65 px-1.5 py-1 text-[8px] font-bold text-white backdrop-blur-sm">
+                          <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                          {post.rating.toFixed(1)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="absolute right-2 top-2 z-20 hidden flex-row gap-1 sm:flex sm:right-3 sm:top-3 sm:gap-2">
                     <button
                       type="button"
                       onClick={event => handleSave(post, event.currentTarget)}
@@ -2391,20 +2407,84 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     </button>}
                   </div>
 
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-2.5 pb-2.5 pt-12 text-white sm:hidden">
+                    <div className="flex min-w-0 items-end justify-between gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openListing(post)}
+                        className="pointer-events-auto min-w-0 flex-1 text-left"
+                      >
+                        <span className="line-clamp-2 text-[11px] font-semibold leading-tight">{post.title}</span>
+                      </button>
+                      <span title={priceLabel} className="max-w-[42%] shrink-0 truncate text-right text-[9px] font-bold text-amber-200">
+                        {priceMin === null ? 'Enquire' : priceLabel}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex min-w-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const author = userById.get(post.authorId);
+                          if (author) onSelectSeller(author);
+                        }}
+                        className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      >
+                        <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-full bg-amber-400/20 text-[8px] font-bold text-amber-200">
+                          {authorAvatar && !failedAvatarUrls.has(authorAvatar)
+                            ? <img src={authorAvatar} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" onError={() => setFailedAvatarUrls(current => new Set(current).add(authorAvatar))} />
+                            : getProfileInitials(post.authorName)}
+                        </span>
+                        <span className="min-w-0 truncate text-[8px] leading-tight text-white/85">
+                          {post.authorName}{locationLabel ? ` · ${locationLabel}` : ''}
+                        </span>
+                      </button>
+                      <div className="pointer-events-auto flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleLike(post.id)}
+                          disabled={pendingActions.has(post.id)}
+                          aria-label={`${isLiked ? 'Unlike' : 'Like'} ${post.title}`}
+                          aria-pressed={isLiked}
+                          className={`grid h-7 w-7 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm ${isLiked ? 'text-rose-400' : ''}`}
+                        >
+                          <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={event => handleSave(post, event.currentTarget)}
+                          disabled={pendingActions.has(post.id)}
+                          aria-label={`${isSaved ? 'Remove saved listing' : 'Save listing'}: ${post.title}`}
+                          aria-pressed={isSaved}
+                          className={`grid h-7 w-7 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm ${isSaved ? 'text-amber-300' : ''}`}
+                        >
+                          <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
+                        </button>
+                        {getWhatsAppUrl(post) && (
+                          <button
+                            type="button"
+                            onClick={() => openWhatsApp(post)}
+                            aria-label="Contact seller on WhatsApp"
+                            className="grid h-7 w-7 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="space-y-3 p-3.5 sm:p-4">
-                  <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                    <div className="min-w-0">
+                <div className="hidden flex-1 flex-col gap-2.5 p-3 sm:flex sm:p-4">
+                  <div className="flex min-h-[3.25rem] items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
                       <button type="button" onClick={() => openListing(post)} className="block max-w-full text-left">
                         <h3 className={`line-clamp-2 text-sm font-semibold leading-snug ${isDarkMode ? 'text-white' : 'text-neutral-900'}`}>{post.title}</h3>
                       </button>
                       <p className="mt-1 text-[10px] text-neutral-500">{listingTypeLabel}{locationLabel ? ` · ${locationLabel}` : ''}</p>
                     </div>
-                    <span className="max-w-full break-words text-left text-[11px] font-bold leading-snug text-amber-600 sm:shrink-0 sm:text-right sm:text-xs">{priceLabel}</span>
+                    <span title={priceLabel} className="max-w-[42%] shrink-0 truncate pt-0.5 text-right text-[11px] font-bold leading-snug text-amber-600 sm:text-xs">{priceLabel}</span>
                   </div>
-                  {post.description && <p className={`line-clamp-2 text-[11px] leading-relaxed ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>{post.description}</p>}
-                  <div className={`flex items-center justify-between gap-2 border-t pt-3 ${isDarkMode ? 'border-neutral-800' : 'border-neutral-100'}`}>
+                  <div className={`mt-auto flex items-center justify-between gap-2 border-t pt-2.5 ${isDarkMode ? 'border-neutral-800' : 'border-neutral-100'}`}>
                     <button
                       type="button"
                       disabled={pendingActions.has(post.id)}
@@ -2438,13 +2518,13 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                 )}
 
               </article>
-              {activeFeedView !== 'newest' && (postIndex + 1) % 12 === 0 && postIndex + 1 < visiblePosts.length && (Math.floor((postIndex + 1) / 6) % 3 !== 2) && (
+              {shouldShowInterlude && postIndex + 1 < visiblePosts.length && (
                 <div className="marketplace-feed-insert">
                   <MarketplaceInterlude posts={visiblePosts} users={users} isDarkMode={isDarkMode} onSelectSeller={onSelectSeller} />
                 </div>
               )}
-              {activeFeedView !== 'newest' && (postIndex + 1) % 6 === 0 && postIndex + 1 < visiblePosts.length && (() => {
-                const discoveryBatch = (postIndex + 1) / 6;
+              {shouldShowDiscovery && postIndex + 1 < visiblePosts.length && (() => {
+                const discoveryBatch = (postIndex + 1) / 12;
                 const category = discoveryCategorySections[(discoveryBatch - 1) % Math.max(discoveryCategorySections.length, 1)];
                 const collection = visibleSellerCollections[(discoveryBatch - 1) % Math.max(visibleSellerCollections.length, 1)];
                 const tailor = topTailors[(discoveryBatch - 1) % Math.max(topTailors.length, 1)];
