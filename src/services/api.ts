@@ -51,6 +51,11 @@ export interface MerchantCreditSnapshot {
     totalAvailableListings: number;
     creditsPerListing: number | null;
   };
+  creditCosts: {
+    productPublication: number | null;
+    collectionCreation: number | null;
+    storyCreation: number | null;
+  };
   wallet: {
     purchasedCredits: number;
     bonusCredits: number;
