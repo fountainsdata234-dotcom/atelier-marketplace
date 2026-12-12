@@ -981,7 +981,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                         <div ref={creditCoinTargetRef} className="shrink-0">
                           <MerchantCreditCoin
                             impactKey={creditImpactKey}
-                            className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-300/70 shadow-[0_0_45px_rgba(245,158,11,.32)]"
+                            className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] shadow-[0_0_45px_rgba(245,158,11,.32)]"
                           />
                         </div>
                         <div className="min-w-0">
@@ -1002,7 +1002,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                     ) : (
                       <div className="mt-6 flex items-center gap-4">
                         <div ref={creditCoinTargetRef} className="shrink-0">
-                          <MerchantCreditCoin className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] border border-amber-400/30 shadow-[0_0_32px_rgba(245,158,11,.22)]" />
+                          <MerchantCreditCoin className="h-[clamp(5.5rem,18vw,7.5rem)] w-[clamp(5.5rem,18vw,7.5rem)] shadow-[0_0_32px_rgba(245,158,11,.22)]" />
                         </div>
                         <p className="text-sm text-stone-400">{merchantCreditsLoading ? 'Loading your wallet…' : merchantCreditsError}</p>
                       </div>
@@ -1011,12 +1011,16 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                     {merchantCredits && (
                       <div className="mt-6 grid grid-cols-2 gap-2 text-xs">
                         <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-3">
-                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Free listings</p>
+                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Free listings left</p>
                           <p className="mt-1 font-bold text-stone-200">{merchantCredits.listingUsage.remainingFreeSlots} remaining</p>
                         </div>
                         <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-3">
-                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Active listings</p>
-                          <p className="mt-1 font-bold text-stone-200">{merchantCredits.listingUsage.used} / {merchantCredits.listingUsage.freeSlots}</p>
+                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Active / estimated capacity</p>
+                          <p className="mt-1 font-bold text-stone-200">{merchantCredits.listingUsage.used} / {merchantCredits.listingUsage.totalAvailableListings}</p>
+                          <p className="mt-1 text-[9px] leading-relaxed text-stone-500">
+                            {merchantCredits.listingUsage.remainingFreeSlots} free + {merchantCredits.listingUsage.paidListingsAvailable} more with credits
+                          </p>
+                          <p className="mt-1 text-[8px] leading-relaxed text-stone-600">Assumes credits are spent on listings.</p>
                         </div>
                       </div>
                     )}
@@ -1111,7 +1115,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                         transition={{ duration: 1.35, ease: 'easeOut' }}
                         className="flex flex-col items-center"
                       >
-                        <MerchantCreditCoin celebration className="h-28 w-28 border-2 border-amber-200/70 shadow-[0_0_80px_rgba(245,158,11,.55)]" />
+                        <MerchantCreditCoin celebration className="h-28 w-28 shadow-[0_0_80px_rgba(245,158,11,.55)]" />
                         <p className="mt-5 text-center font-serif text-2xl font-bold text-stone-100">Credits added</p>
                         <p className="mt-1 text-lg font-black text-amber-300">+{creditPurchaseCelebration.toLocaleString()}</p>
                       </motion.div>
@@ -1244,7 +1248,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
               {myPosts.length === 0 ? (
                 <div className="rounded-2xl border border-neutral-800/60 bg-neutral-900/20 p-8 text-center text-xs text-neutral-400">You have not published any garments yet. Use the form above to post your first bespoke creation.</div>
               ) : (
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 sm:gap-6 xl:grid-cols-3">
                   {myPosts.map(post => (
                     <div key={post.id} className="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/40">
                       <div className="relative aspect-4/3 overflow-hidden bg-neutral-900">
@@ -1271,11 +1275,11 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                         {post.moderationStatus === 'rejected' && post.moderationNote && <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-[10px] text-red-300">Review feedback: {post.moderationNote}</p>}
                         <h3 className="font-serif text-base font-bold leading-tight">{post.title}</h3>
                         <p className="text-xs text-neutral-400 line-clamp-2">{post.description || post.tags.slice(0, 3).map(tag => `#${tag}`).join(' ') || 'No description added.'}</p>
-                        <div className="flex items-center justify-between border-t border-neutral-800 pt-2 text-xs font-mono text-neutral-400">
-                          <span>{post.likes.length} Likes</span>
-                          <span>{post.saves.length} Saves</span>
-                          <span>{post.viewCount7d === null ? '—' : post.viewCount7d ?? 0} Views (7d)</span>
-                          <span>{new Date(post.createdAt).toLocaleDateString()}</span>
+                        <div className="grid grid-cols-2 gap-2 border-t border-neutral-800 pt-2 text-[10px] font-mono text-neutral-400">
+                          <span className="truncate">{post.likes.length} Likes</span>
+                          <span className="truncate">{post.saves.length} Saves</span>
+                          <span className="truncate">{post.viewCount7d === null ? '—' : post.viewCount7d ?? 0} Views (7d)</span>
+                          <span className="truncate">{new Date(post.createdAt).toLocaleDateString()}</span>
                         </div>
                         <div className="flex flex-wrap gap-2 border-t border-neutral-800 p-3">
                           <button type="button" onClick={() => editListing(post)} className="rounded-lg border border-neutral-700 px-3 py-1.5 text-[10px] font-semibold">Edit</button>

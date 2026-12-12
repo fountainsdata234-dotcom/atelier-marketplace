@@ -720,7 +720,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {role === 'buyer' ? 'Full Name' : 'Tailor / Atelier Name'} *
                   </label>
                   <div className="relative">
-                    <UserIcon className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
+                    <UserIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
                     <input
                       type="text"
                       required
@@ -889,7 +889,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     Mobile Number * ({selectedCountry?.flag || '🌐'} {selectedCountry?.dialCode || 'select country'})
                   </label>
                   <div className="relative">
-                    <Phone className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
+                    <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
                     <input
                       type="tel"
                       required
@@ -941,7 +941,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div>
             <label className="block text-xs font-medium text-neutral-400 mb-1">Email Address *</label>
             <div className="relative">
-              <Mail className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
+              <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
               <input
                 type="email"
                 required
@@ -958,7 +958,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               Password {isRegistering && '(8+ characters)'} *
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
+              <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
@@ -967,7 +967,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 placeholder="••••••••"
                 className="w-full pl-9 pr-10 py-2 text-xs rounded-xl bg-neutral-800/40 border border-neutral-700 focus:border-amber-500 focus:outline-none"
               />
-              <button type="button" onClick={() => setShowPassword(value => !value)} className="absolute right-3 top-2.5 text-neutral-500 hover:text-amber-400" aria-label={showPassword ? 'Hide password' : 'Show password'}>
+              <button type="button" onClick={() => setShowPassword(value => !value)} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center text-neutral-500 hover:text-amber-400" aria-label={showPassword ? 'Hide password' : 'Show password'}>
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -978,7 +978,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div>
               <label className="block text-xs font-medium text-neutral-400 mb-1">Confirm Password *</label>
               <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3 top-3 text-neutral-500" />
+                <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
                 <input
                   type={showConfirmPassword ? 'text' : 'password'}
                   required
@@ -987,7 +987,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   placeholder="Repeat your password"
                   className="w-full pl-9 pr-10 py-2 text-xs rounded-xl bg-neutral-800/40 border border-neutral-700 focus:border-amber-500 focus:outline-none"
                 />
-                <button type="button" onClick={() => setShowConfirmPassword(value => !value)} className="absolute right-3 top-2.5 text-neutral-500 hover:text-amber-400" aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}>
+                <button type="button" onClick={() => setShowConfirmPassword(value => !value)} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center text-neutral-500 hover:text-amber-400" aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}>
                   {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>

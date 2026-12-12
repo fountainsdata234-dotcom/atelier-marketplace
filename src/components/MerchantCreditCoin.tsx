@@ -56,21 +56,10 @@ function createCoinFaceTexture(logo: THREE.Texture) {
   context.restore();
 
   context.save();
-  context.beginPath();
-  context.arc(center, center, 222, 0, Math.PI * 2);
-  context.clip();
-  context.fillStyle = '#2b120d';
-  context.fillRect(center - 222, center - 222, 444, 444);
   if (logo.image instanceof HTMLImageElement) {
-    context.drawImage(logo.image, center - 188, center - 188, 376, 376);
+    context.drawImage(logo.image, center - 216, center - 216, 432, 432);
   }
   context.restore();
-
-  context.strokeStyle = 'rgba(255, 247, 214, .75)';
-  context.lineWidth = 10;
-  context.beginPath();
-  context.arc(center, center, 224, 0, Math.PI * 2);
-  context.stroke();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -95,7 +84,7 @@ function CoinMesh({ celebration, impactKey = 0 }: { celebration: boolean; impact
     coinRef.current.rotation.y += delta * (celebration ? 2.8 : 0.72);
     coinRef.current.rotation.x = THREE.MathUtils.lerp(
       coinRef.current.rotation.x,
-      (celebration ? -0.16 : -0.22 + Math.sin(state.clock.elapsedTime * 0.8) * 0.04)
+      Math.sin(state.clock.elapsedTime * 0.8) * 0.015
         + Math.sin(state.clock.elapsedTime * 38) * impactStrength.current * 0.12,
       0.08,
     );
@@ -108,7 +97,7 @@ function CoinMesh({ celebration, impactKey = 0 }: { celebration: boolean; impact
   });
 
   return (
-    <group ref={coinRef} rotation={[0, 0.28, 0]}>
+    <group ref={coinRef} rotation={[0, 0, 0]}>
       <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
         <cylinderGeometry args={[1.38, 1.38, 0.28, 96, 2]} />
         <meshStandardMaterial attach="material-0" color="#b45309" metalness={0.92} roughness={0.22} />

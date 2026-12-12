@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUp, Download, X, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
@@ -160,6 +160,18 @@ export default function App() {
   const inFlightDataRefresh = useRef<Promise<void> | null>(null);
   const landingPostsRequestStarted = useRef(false);
   const landingPromoPlansRequestStarted = useRef(false);
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+  }, [currentView, selectedPostId, sharedPostId, sharedSeller?.id]);
+
+  useEffect(() => {
+    const previousScrollRestoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    return () => {
+      window.history.scrollRestoration = previousScrollRestoration;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isDataLoading) return;

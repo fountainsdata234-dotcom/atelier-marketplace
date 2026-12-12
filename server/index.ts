@@ -31,6 +31,7 @@ import {
   getPublicCollectionImageUrls,
 } from '../src/utils/collectionIndexing.js';
 import {
+  calculateMerchantListingUsage,
   FREE_POST_SLOTS,
   PROMOTION_PLANS,
 } from '../src/utils/monetization.js';
@@ -556,9 +557,11 @@ async function getMerchantCreditSnapshot(userId: string, historyCursor?: string)
   if (profileError) throw profileError;
   if (!profile) throw new Error('Merchant profile could not be loaded.');
 
-  const [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots] = await Promise.all([
+  const [approvedPosts, publishedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots, listingCost] = await Promise.all([
     supabase.from('posts').select('id', { count: 'exact', head: true })
       .eq('author_id', userId).eq('status', 'published').eq('moderation_status', 'approved').is('deleted_at', null),
+    supabase.from('posts').select('id', { count: 'exact', head: true })
+      .eq('author_id', userId).eq('status', 'published').is('deleted_at', null),
     supabase.from('posts').select('id').eq('author_id', userId).is('deleted_at', null),
     supabase.from('merchant_credit_packages').select('*').eq('active', true).order('sort_order'),
     supabase.from('merchant_credit_missions').select('*').eq('active', true).order('mission_key'),
@@ -566,8 +569,10 @@ async function getMerchantCreditSnapshot(userId: string, historyCursor?: string)
     supabase.from('merchant_credit_wallets').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('merchant_credit_bonus_lots').select('remaining_credits')
       .eq('user_id', userId).gt('expires_at', new Date().toISOString()).gt('remaining_credits', 0),
+    supabase.from('merchant_credit_action_costs').select('credits,active')
+      .eq('action', 'product_publication').maybeSingle(),
   ]);
-  for (const result of [approvedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots]) {
+  for (const result of [approvedPosts, publishedPosts, sellerPosts, packages, missions, claims, wallet, bonusLots, listingCost]) {
     if (result.error) throw result.error;
   }
 
@@ -597,6 +602,7 @@ async function getMerchantCreditSnapshot(userId: string, historyCursor?: string)
     : null;
 
   const approvedCount = approvedPosts.count || 0;
+  const publishedCount = publishedPosts.count || 0;
   const postIds = (sellerPosts.data || []).map(item => String(item.id));
   const savesResult = postIds.length
     ? await supabase.from('post_saves').select('post_id', { count: 'exact', head: true }).in('post_id', postIds)
@@ -645,6 +651,14 @@ async function getMerchantCreditSnapshot(userId: string, historyCursor?: string)
     (total, lot) => total + Number(lot.remaining_credits || 0),
     0,
   );
+  const creditsPerListing = listingCost.data?.active === true
+    ? Number(listingCost.data.credits)
+    : null;
+  const listingUsage = calculateMerchantListingUsage(
+    publishedCount,
+    purchasedCredits + bonusCredits,
+    creditsPerListing,
+  );
   const claimedKeys = new Set((refreshedClaims.data || []).map(item => String(item.mission_key)));
   const progressByMission = new Map((progress.data || []).map(item => [String(item.mission_key), item]));
   const descriptions: Record<string, string> = {
@@ -660,11 +674,7 @@ async function getMerchantCreditSnapshot(userId: string, historyCursor?: string)
   };
 
   return {
-    listingUsage: {
-      used: approvedCount,
-      freeSlots: 10,
-      remainingFreeSlots: Math.max(0, 10 - approvedCount),
-    },
+    listingUsage,
     wallet: {
       purchasedCredits,
       bonusCredits,
