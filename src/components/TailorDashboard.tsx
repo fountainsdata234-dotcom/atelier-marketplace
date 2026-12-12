@@ -1322,7 +1322,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                         <span className="rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white" style={{ backgroundColor: plan.accentColor || '#d97706' }}>{plan.badgeLabel}</span>
                         <span className="flex items-center gap-1 text-xs text-neutral-400 font-mono"><Clock className="h-3 w-3 text-amber-500" />{terms ? `${terms.durationDays} days` : 'Unavailable'}</span>
                       </div>
-                      <h3 className="mb-2 text-xl font-serif font-bold">Promoted Seller Visibility</h3>
+                      <h3 className="mb-2 text-xl font-serif font-bold">{terms?.label ?? 'Promoted Seller Visibility'}</h3>
                       <ul className={`mb-4 space-y-2 text-xs leading-relaxed ${isDarkMode ? 'text-neutral-300' : 'text-neutral-600'}`}>
                         <li>• Your listings receive more frequent marketplace discovery.</li>
                         <li>• Your merchant profile appears in the promoted-sellers rail.</li>

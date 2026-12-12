@@ -1,4 +1,5 @@
 import { User, ClothPost, AdminPromoPlan, DirectMessage, BroadcastMessage, SavedPhoto, SellerCollection, UserRole, FabricRequest, FabricRequestStatus, DiscoveryEvent, DiscoveryEventType, AppNotification, RecommendationPreferences, RecommendationEventType } from '../types';
+import { PROMOTION_PLANS } from '../utils/monetization';
 
 const STORAGE_KEYS = {
   USERS: 'atelier_users_v2',
@@ -48,10 +49,10 @@ const clearSearchHistoryForScope = (scope: string): void => {
 const DEFAULT_PROMO_PLANS: AdminPromoPlan[] = [
   {
     id: 'promo-1',
-    caption: 'Promoted Seller Visibility',
+    caption: 'Starter Promotion',
     timeRange: '30 Days',
-    description: 'More frequent marketplace discovery, promoted seller rail, profile and listing badges, 24-hour stories, and 10 collection slots.',
-    amount: 5000,
+    description: '30-day promotion with promoted marketplace discovery, 10 collection slots, and 75 merchant credits.',
+    amount: PROMOTION_PLANS.starter.amount / 100,
     currency: 'NGN',
     whatsappNumber: '+2348000000001',
     badgeLabel: 'Rising Atelier',
@@ -60,10 +61,10 @@ const DEFAULT_PROMO_PLANS: AdminPromoPlan[] = [
   },
   {
     id: 'promo-2',
-    caption: 'Promoted Seller Visibility',
+    caption: 'Professional Promotion',
     timeRange: '180 Days',
-    description: 'More frequent marketplace discovery, promoted seller rail, profile and listing badges, 24-hour stories, and 10 collection slots.',
-    amount: 25000,
+    description: '180-day promotion with promoted marketplace discovery, 10 collection slots, and 400 merchant credits.',
+    amount: PROMOTION_PLANS.professional.amount / 100,
     currency: 'NGN',
     whatsappNumber: '+2348000000001',
     badgeLabel: 'Master Tailor',
@@ -72,10 +73,10 @@ const DEFAULT_PROMO_PLANS: AdminPromoPlan[] = [
   },
   {
     id: 'promo-3',
-    caption: 'Promoted Seller Visibility',
+    caption: 'Premium Promotion',
     timeRange: '365 Days',
-    description: 'More frequent marketplace discovery, promoted seller rail, profile and listing badges, 24-hour stories, and 10 collection slots.',
-    amount: 50000,
+    description: '365-day promotion with promoted marketplace discovery, 10 collection slots, and 900 merchant credits.',
+    amount: PROMOTION_PLANS.premium.amount / 100,
     currency: 'NGN',
     whatsappNumber: '+2348000000001',
     badgeLabel: 'Premier Maison',
