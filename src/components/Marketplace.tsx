@@ -2291,7 +2291,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     : 'bg-white border-neutral-200/90 hover:border-amber-500/40 shadow-sm'
                 } ${post.isPromoted ? 'border-amber-400/70 shadow-[0_18px_42px_rgba(251,191,36,0.14)]' : ''}`}
               >
-                <div className={`flex items-center justify-between gap-2 px-3 py-3 ${isDarkMode ? 'bg-[#121316]' : 'bg-white'}`}>
+                <div className={`hidden items-center justify-between gap-2 px-3 py-3 sm:flex ${isDarkMode ? 'bg-[#121316]' : 'bg-white'}`}>
                   <button type="button" onClick={() => {
                     const author = userById.get(post.authorId);
                     if (author) onSelectSeller(author);
@@ -2391,10 +2391,17 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     </button>}
                   </div>
 
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2.5 pb-2.5 pt-10 text-white sm:hidden">
+                    <p className="line-clamp-2 text-[11px] font-semibold leading-tight">{post.title}</p>
+                    <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
+                      <span className="min-w-0 truncate text-[9px] text-white/75">{post.authorName}</span>
+                      <span className="max-w-[52%] shrink-0 truncate text-right text-[9px] font-bold text-amber-200">{priceLabel}</span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="space-y-3 p-3.5 sm:p-4">
-                  <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                <div className="space-y-2 p-2 sm:space-y-3 sm:p-4">
+                  <div className="hidden items-start justify-between gap-3 sm:flex">
                     <div className="min-w-0">
                       <button type="button" onClick={() => openListing(post)} className="block max-w-full text-left">
                         <h3 className={`line-clamp-2 text-sm font-semibold leading-snug ${isDarkMode ? 'text-white' : 'text-neutral-900'}`}>{post.title}</h3>
@@ -2403,8 +2410,8 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                     </div>
                     <span className="max-w-full break-words text-left text-[11px] font-bold leading-snug text-amber-600 sm:shrink-0 sm:text-right sm:text-xs">{priceLabel}</span>
                   </div>
-                  {post.description && <p className={`line-clamp-2 text-[11px] leading-relaxed ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>{post.description}</p>}
-                  <div className={`flex items-center justify-between gap-2 border-t pt-3 ${isDarkMode ? 'border-neutral-800' : 'border-neutral-100'}`}>
+                  {post.description && <p className={`hidden line-clamp-2 text-[11px] leading-relaxed sm:block ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>{post.description}</p>}
+                  <div className={`flex items-center justify-between gap-2 border-t pt-2 sm:pt-3 ${isDarkMode ? 'border-neutral-800' : 'border-neutral-100'}`}>
                     <button
                       type="button"
                       disabled={pendingActions.has(post.id)}

@@ -48,6 +48,10 @@ const SUNSET_DUST = [
   { left: '93%', top: '72%', size: 3, delay: 2.4 },
 ] as const;
 
+const formatCreditCost = (cost: number | null) => (
+  cost === null ? 'unavailable' : `${cost} ${cost === 1 ? 'credit' : 'credits'}`
+);
+
 interface CreditImpactCoin {
   id: number;
   startX: number;
@@ -1009,19 +1013,13 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                     )}
 
                     {merchantCredits && (
-                      <div className="mt-6 grid grid-cols-2 gap-2 text-xs">
-                        <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-3">
-                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Free listings left</p>
-                          <p className="mt-1 font-bold text-stone-200">{merchantCredits.listingUsage.remainingFreeSlots} remaining</p>
-                        </div>
-                        <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-3">
-                          <p className="text-[9px] uppercase tracking-[0.16em] text-stone-500">Active / estimated capacity</p>
-                          <p className="mt-1 font-bold text-stone-200">{merchantCredits.listingUsage.used} / {merchantCredits.listingUsage.totalAvailableListings}</p>
-                          <p className="mt-1 text-[9px] leading-relaxed text-stone-500">
-                            {merchantCredits.listingUsage.remainingFreeSlots} free + {merchantCredits.listingUsage.paidListingsAvailable} more with credits
-                          </p>
-                          <p className="mt-1 text-[8px] leading-relaxed text-stone-600">Assumes credits are spent on listings.</p>
-                        </div>
+                      <div className="mt-6 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
+                        <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-stone-500">Credit costs</p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
+                          Post after free allowance: {formatCreditCost(merchantCredits.creditCosts.productPublication)}
+                          {' · '}Collection: {formatCreditCost(merchantCredits.creditCosts.collectionCreation)}
+                          {' · '}Story: {formatCreditCost(merchantCredits.creditCosts.storyCreation)}
+                        </p>
                       </div>
                     )}
                   </div>

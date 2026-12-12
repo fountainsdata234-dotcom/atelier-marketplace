@@ -1514,22 +1514,24 @@
 }
 
 .marketplace-feed-masonry {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 1rem;
+  column-count: 2;
+  column-gap: 0.5rem;
 }
 
 .marketplace-feed-insert {
-  grid-column: 1 / -1;
+  break-inside: avoid;
+  column-span: all;
   min-width: 0;
+  margin-bottom: 0.5rem;
 }
 
 .marketplace-card {
   display: flex;
   width: 100%;
   min-width: 0;
-  margin: 0;
+  margin: 0 0 0.5rem;
+  break-inside: avoid;
+  vertical-align: top;
 }
 
 @media (max-width: 639px) {
@@ -1537,26 +1539,9 @@
     border-radius: 0.75rem;
   }
 
-  .marketplace-feed-masonry .feed-card-image [data-post-image] {
-    aspect-ratio: 4 / 5;
-    background-color: #fff;
-  }
-
-  .marketplace-feed-masonry .feed-card-image [data-post-image] > img:first-child {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-  }
-
   .feed-card-image img {
     backface-visibility: hidden;
     transform: translateZ(0);
-  }
-}
-
-@media (max-width: 359px) {
-  .marketplace-feed-masonry {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1623,21 +1608,20 @@
 
 @media (min-width: 640px) {
   .marketplace-feed-masonry {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.25rem;
+    column-count: 2;
+    column-gap: 0.75rem;
   }
 }
 
 @media (min-width: 1024px) {
   .marketplace-feed-masonry {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.5rem;
+    column-count: 3;
   }
 }
 
 @media (min-width: 1440px) {
   .marketplace-feed-masonry {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-count: 4;
   }
 }
 
