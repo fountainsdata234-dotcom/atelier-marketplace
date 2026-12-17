@@ -17,6 +17,12 @@ import { listLocationCountries, listLocationCurrencies, listLocationRegions, res
 import { adminAuth, firebaseAdminEnabled, firestore } from './firebaseAdmin.js';
 import type { UserLocation, UserRole } from '../src/types.js';
 import { parseMarketplaceSearch } from '../src/utils/marketplaceSearch.js';
+import {
+  buildProductStructuredData,
+  buildProfilePageStructuredData,
+  buildPublicSitemapEntries,
+  renderSitemap,
+} from './seo.js';
 import { getHandleSlug, matchesReservedPublicIdentity, replaceSellerNameInTitle } from '../src/utils/profile.js';
 import {
   buildPublicLuminaContext,
@@ -119,6 +125,7 @@ import {
   getListingMediaPublicIds,
   removeUserFromFollowers,
   getUsers,
+  getSeoIndexRecords,
   findNearbySellers,
   listProfiles,
   markMessagesRead,
@@ -4470,6 +4477,40 @@ app.delete('/api/profile', requireAuth, async (req: AuthenticatedRequest, res) =
   res.status(204).send();
 });
 
+async function loadPublicSitemapEntries() {
+  await refreshActiveAdminIdentityValues();
+  const { profiles, posts } = await getSeoIndexRecords();
+  return buildPublicSitemapEntries(profiles, posts, isPublicProfileVisible);
+}
+
+async function sendSitemap(res: Response, part?: number) {
+  try {
+    const sitemap = renderSitemap(await loadPublicSitemapEntries(), part);
+    if (!sitemap) {
+      res.status(404).type('text/plain').send('Sitemap part not found.');
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=900, stale-while-revalidate=3600');
+    res.type('application/xml').send(sitemap);
+  } catch (error) {
+    console.error('Unable to generate the public sitemap.', error);
+    res.status(503).type('text/plain').send('The public sitemap is temporarily unavailable.');
+  }
+}
+
+app.get('/sitemap.xml', async (_req: Request, res: Response) => {
+  await sendSitemap(res);
+});
+
+app.get('/sitemap-part/:part', async (req: Request, res: Response) => {
+  const part = Number(req.params.part);
+  if (!Number.isSafeInteger(part) || part < 1) {
+    res.status(404).type('text/plain').send('Sitemap part not found.');
+    return;
+  }
+  await sendSitemap(res, part);
+});
+
 app.get('/api/public/share/style-references/:referenceId', async (req, res) => {
   if (!isUuid(req.params.referenceId)) {
     res.status(400).json({ error: 'Choose a valid inspiration post.', code: 'INVALID_STYLE_REFERENCE' });
@@ -4629,27 +4670,27 @@ app.get('/api/public/share/profiles/:handle', async (req, res) => {
       return;
     }
 
-    let imageUrl: URL;
+    let imageUrl: URL | null = null;
     try {
-      imageUrl = new URL(String(profile.avatar_url || profile.avatarUrl || ''));
+      const candidate = new URL(String(profile.avatar_url || profile.avatarUrl || ''));
+      if (candidate.protocol === 'https:') imageUrl = candidate;
     } catch {
-      res.status(404).json({ error: 'This merchant profile picture is unavailable.', code: 'IMAGE_NOT_FOUND' });
-      return;
-    }
-    if (imageUrl.protocol !== 'https:') {
-      res.status(404).json({ error: 'This merchant profile picture is unavailable.', code: 'IMAGE_NOT_FOUND' });
-      return;
+      imageUrl = null;
     }
 
     const name = listingText(profile.shop_name || profile.shopName || profile.name, 120) || 'Independent merchant';
     const description = listingText(profile.bio, 300) || `Meet ${name} on Fabsattire.`;
-    const previewImage = getSocialPreviewImage(imageUrl.href, 'face');
+    const previewImage = imageUrl
+      ? getSocialPreviewImage(imageUrl.href, 'face')
+      : getSocialPreviewImage('', 'face');
+    const profileUrl = `https://www.fabsattire.com/@${encodeURIComponent(requestedHandle)}`;
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
     res.json({
       title: `${name} | Fabsattire`,
       description,
       ...previewImage,
       imageAlt: `${name} profile picture`,
+      structuredData: buildProfilePageStructuredData(profile, profileUrl, name, description, imageUrl?.href || ''),
     });
   } catch (error) {
     console.error('Unable to load public merchant profile share metadata.', error);
@@ -4715,6 +4756,11 @@ app.get('/api/public/share/posts/:postId', async (req, res) => {
       || (Number.isSafeInteger(imageWidth) && imageWidth > 0 ? imageWidth : undefined);
     const previewHeight = previewImage.imageHeight
       || (Number.isSafeInteger(imageHeight) && imageHeight > 0 ? imageHeight : undefined);
+    const authorHandle = String(author?.handle || '').trim().replace(/^@/, '').toLowerCase();
+    const postUrl = authorHandle
+      ? `https://www.fabsattire.com/@${encodeURIComponent(authorHandle)}/post/${encodeURIComponent(req.params.postId)}`
+      : `https://www.fabsattire.com/marketplace?post=${encodeURIComponent(req.params.postId)}`;
+    const structuredData = buildProductStructuredData(post, sellerName, postUrl, imageUrl.href);
 
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
     res.json({
@@ -4725,6 +4771,7 @@ app.get('/api/public/share/posts/:postId', async (req, res) => {
       ...(!previewImage.imageType && imageType ? { imageType } : {}),
       ...(previewWidth ? { imageWidth: previewWidth } : {}),
       ...(previewHeight ? { imageHeight: previewHeight } : {}),
+      ...(structuredData ? { structuredData } : {}),
     });
   } catch (error) {
     console.error('Unable to load public post share metadata.', error);
