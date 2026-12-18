@@ -38,6 +38,7 @@ import {
 } from '../src/utils/collectionIndexing.js';
 import {
   calculateMerchantListingUsage,
+  calculatePaystackCheckoutBreakdown,
   FREE_POST_SLOTS,
   PROMOTION_PLANS,
 } from '../src/utils/monetization.js';
@@ -677,6 +678,7 @@ async function getMerchantCreditSnapshot(userId: string, historyCursor?: string)
   const claimedKeys = new Set((refreshedClaims.data || []).map(item => String(item.mission_key)));
   const progressByMission = new Map((progress.data || []).map(item => [String(item.mission_key), item]));
   const descriptions: Record<string, string> = {
+    welcome_credits: '30 welcome bonus credits',
     credit_purchase: 'Credit package purchased',
     legacy_post_slots: 'Legacy post slots converted',
     legacy_collection_slots: 'Legacy collection slots converted',
@@ -696,14 +698,22 @@ async function getMerchantCreditSnapshot(userId: string, historyCursor?: string)
       bonusCredits,
       totalCredits: purchasedCredits + bonusCredits,
     },
-    packages: (packages.data || []).map(item => ({
-      id: String(item.package_key),
-      name: String(item.display_name),
-      priceNgn: Number(item.price_kobo) / 100,
-      credits: Number(item.credits),
-      label: item.recommended ? 'Recommended' : item.best_value ? 'Best value' : undefined,
-      isActive: item.active === true,
-    })),
+    packages: (packages.data || []).map(item => {
+      const netAmountKobo = Number(item.price_kobo);
+      const breakdown = calculatePaystackCheckoutBreakdown(netAmountKobo);
+      return {
+        id: String(item.package_key),
+        name: String(item.display_name),
+        priceNgn: netAmountKobo / 100,
+        ...(breakdown ? {
+          feeNgn: breakdown.feeKobo / 100,
+          chargeAmountNgn: breakdown.chargeAmountKobo / 100,
+        } : {}),
+        credits: Number(item.credits),
+        label: item.recommended ? 'Recommended' : item.best_value ? 'Best value' : undefined,
+        isActive: item.active === true,
+      };
+    }),
     history: historyRows.map(item => {
       const action = String(item.action);
       const credits = Number(item.purchased_delta || 0) + Number(item.bonus_delta || 0);
@@ -799,7 +809,7 @@ async function activatePaystackPayment(reference: string, paymentData?: Record<s
 
   const { data: payment, error } = await supabase
     .from('premium_payments')
-    .select('user_id,plan_id,amount,currency,status')
+    .select('user_id,plan_id,amount,charge_amount,fee_amount,currency,status')
     .eq('reference', reference)
     .maybeSingle();
   if (error) throw error;
@@ -824,7 +834,9 @@ async function activatePaystackPayment(reference: string, paymentData?: Record<s
       actorId: String(payment.user_id),
       metadata: {
         planId: String(payment.plan_id),
-        amount: Number(payment.amount),
+        amount: Number(payment.charge_amount ?? payment.amount),
+        netAmount: Number(payment.amount),
+        feeAmount: Number(payment.fee_amount ?? 0),
         currency: String(payment.currency || 'NGN'),
       },
     });
@@ -899,7 +911,12 @@ app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit:
     }
     const isSuccessfulCharge = String(event.data?.status || '').toLowerCase() === 'success';
     const { data: payment } = await supabase.from('premium_payments').select('*').eq('reference', reference).maybeSingle();
-    if (payment && payment.amount === amount && payment.currency === currency && isSuccessfulCharge) {
+    if (
+      payment
+      && (payment.charge_amount ?? payment.amount) === amount
+      && payment.currency === currency
+      && isSuccessfulCharge
+    ) {
       try {
         await activatePaystackPayment(reference, event.data);
       } catch (error) {
@@ -925,12 +942,12 @@ app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit:
     }
     if (reference.startsWith('FABS-CREDITS-')) {
       const { data: creditPayment } = await supabase.from('merchant_credit_purchases')
-        .select('amount_kobo,currency,status')
+        .select('amount_kobo,charge_amount_kobo,currency,status')
         .eq('reference', reference)
         .maybeSingle();
       if (
         creditPayment
-        && creditPayment.amount_kobo === amount
+        && (creditPayment.charge_amount_kobo ?? creditPayment.amount_kobo) === amount
         && creditPayment.currency === currency
         && isSuccessfulCharge
       ) {
@@ -3390,8 +3407,21 @@ app.post('/api/paystack/initialize', requireAuth, requireActiveAccount, async (r
     res.status(400).json({ error: 'A valid account email is required for payment.' });
     return;
   }
+  const checkout = calculatePaystackCheckoutBreakdown(plan.amount);
+  if (!checkout) {
+    res.status(503).json({ error: 'The promotion payment amount is invalid.' });
+    return;
+  }
   const { error: insertError } = await supabase.from('premium_payments').insert({
-    reference, user_id: req.authUser!.uid, plan_id: planId, amount: plan.amount, currency: 'NGN', status: 'pending', email,
+    reference,
+    user_id: req.authUser!.uid,
+    plan_id: planId,
+    amount: plan.amount,
+    charge_amount: checkout.chargeAmountKobo,
+    fee_amount: checkout.feeKobo,
+    currency: 'NGN',
+    status: 'pending',
+    email,
   });
   if (insertError) {
     console.error('Unable to create payment record.', insertError);
@@ -3405,7 +3435,19 @@ app.post('/api/paystack/initialize', requireAuth, requireActiveAccount, async (r
     paystackResponse = await fetch('https://api.paystack.co/transaction/initialize', {
     method: 'POST',
     headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, amount: plan.amount, currency: 'NGN', reference, callback_url: callbackUrl, metadata: { user_id: req.authUser!.uid, plan_id: planId } }),
+    body: JSON.stringify({
+      email,
+      amount: checkout.chargeAmountKobo,
+      currency: 'NGN',
+      reference,
+      callback_url: callbackUrl,
+      metadata: {
+        user_id: req.authUser!.uid,
+        plan_id: planId,
+        net_amount_kobo: plan.amount,
+        paystack_fee_kobo: checkout.feeKobo,
+      },
+    }),
     signal: AbortSignal.timeout(15_000),
     });
   } catch (error) {
@@ -3434,12 +3476,24 @@ app.post('/api/paystack/initialize', requireAuth, requireActiveAccount, async (r
       eventType: 'premium_checkout_started',
       summary: 'Merchant started premium promotion checkout.',
       actorId: req.authUser!.uid,
-      metadata: { planId, amount: plan.amount, currency: 'NGN' },
+      metadata: {
+        planId,
+        amount: checkout.chargeAmountKobo,
+        netAmount: plan.amount,
+        feeAmount: checkout.feeKobo,
+        currency: 'NGN',
+      },
     });
   } catch (error) {
     console.error('Premium checkout started but its activity event could not be recorded.', error);
   }
-  res.json({ authorizationUrl: paystack.data.authorization_url, reference });
+  res.json({
+    authorizationUrl: paystack.data.authorization_url,
+    reference,
+    netAmountNgn: plan.amount / 100,
+    feeNgn: checkout.feeKobo / 100,
+    chargeAmountNgn: checkout.chargeAmountKobo / 100,
+  });
 });
 
 app.get('/api/paystack/verify', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -3455,7 +3509,7 @@ app.get('/api/paystack/verify', requireAuth, async (req: AuthenticatedRequest, r
     return;
   }
   const { data: payment, error: paymentError } = await supabase.from('premium_payments')
-    .select('user_id,plan_id,amount,currency,status,expires_at')
+    .select('user_id,plan_id,amount,charge_amount,fee_amount,currency,status,expires_at')
     .eq('reference', reference)
     .maybeSingle();
   if (paymentError) {
@@ -3502,7 +3556,7 @@ app.get('/api/paystack/verify', requireAuth, async (req: AuthenticatedRequest, r
   }
   if (
     providerData.reference !== reference
-    || payment.amount !== providerData.amount
+    || (payment.charge_amount ?? payment.amount) !== providerData.amount
     || payment.currency !== String(providerData.currency || '').toUpperCase()
   ) {
     res.status(400).json({ error: 'The payment amount or reference does not match this checkout.' });
@@ -3588,6 +3642,11 @@ app.post('/api/merchant-credits/purchases/initialize', requireAuth, requireActiv
     res.status(400).json({ error: 'A valid account email is required for payment.' });
     return;
   }
+  const checkout = calculatePaystackCheckoutBreakdown(Number(creditPackage.price_kobo));
+  if (!checkout) {
+    res.status(503).json({ error: 'The credit package payment amount is invalid.' });
+    return;
+  }
 
   const reference = `FABS-CREDITS-${randomUUID().replace(/-/g, '').slice(0, 18).toUpperCase()}`;
   const { error: insertError } = await supabase.from('merchant_credit_purchases').insert({
@@ -3595,6 +3654,8 @@ app.post('/api/merchant-credits/purchases/initialize', requireAuth, requireActiv
     user_id: req.authUser!.uid,
     package_key: creditPackage.package_key,
     amount_kobo: creditPackage.price_kobo,
+    charge_amount_kobo: checkout.chargeAmountKobo,
+    fee_kobo: checkout.feeKobo,
     currency: creditPackage.currency,
     credits: creditPackage.credits,
     status: 'pending',
@@ -3612,7 +3673,7 @@ app.post('/api/merchant-credits/purchases/initialize', requireAuth, requireActiv
       headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email,
-        amount: creditPackage.price_kobo,
+        amount: checkout.chargeAmountKobo,
         currency: creditPackage.currency,
         reference,
         callback_url: getPaystackCallbackUrl('credits'),
@@ -3621,6 +3682,8 @@ app.post('/api/merchant-credits/purchases/initialize', requireAuth, requireActiv
           purchase: 'merchant_credits',
           package_key: creditPackage.package_key,
           credits: creditPackage.credits,
+          net_amount_kobo: creditPackage.price_kobo,
+          paystack_fee_kobo: checkout.feeKobo,
         },
       }),
       signal: AbortSignal.timeout(15_000),
@@ -3633,7 +3696,13 @@ app.post('/api/merchant-credits/purchases/initialize', requireAuth, requireActiv
       res.status(503).json({ error: provider.message || 'Payment provider could not start checkout.' });
       return;
     }
-    res.json({ authorizationUrl: provider.data.authorization_url, reference });
+    res.json({
+      authorizationUrl: provider.data.authorization_url,
+      reference,
+      netAmountNgn: Number(creditPackage.price_kobo) / 100,
+      feeNgn: checkout.feeKobo / 100,
+      chargeAmountNgn: checkout.chargeAmountKobo / 100,
+    });
   } catch (error) {
     console.error('Credit purchase checkout initialization failed.', error instanceof Error ? error.message : error);
     await supabase.from('merchant_credit_purchases')
@@ -3653,7 +3722,7 @@ app.get('/api/merchant-credits/purchases/verify', requireAuth, requireActiveAcco
   }
   const { data: payment, error: paymentError } = await supabase
     .from('merchant_credit_purchases')
-    .select('user_id,package_key,amount_kobo,currency,credits,status')
+    .select('user_id,package_key,amount_kobo,charge_amount_kobo,fee_kobo,currency,credits,status')
     .eq('reference', reference)
     .maybeSingle();
   if (paymentError) {
@@ -3694,7 +3763,7 @@ app.get('/api/merchant-credits/purchases/verify', requireAuth, requireActiveAcco
   }
   if (
     providerData.reference !== reference
-    || payment.amount_kobo !== providerData.amount
+    || (payment.charge_amount_kobo ?? payment.amount_kobo) !== providerData.amount
     || payment.currency !== String(providerData.currency || '').toUpperCase()
   ) {
     res.status(400).json({ error: 'The payment amount or reference does not match this checkout.' });
