@@ -27,6 +27,8 @@ export interface MerchantCreditPackage {
   id: string;
   name: string;
   priceNgn: number;
+  feeNgn?: number;
+  chargeAmountNgn?: number;
   credits: number;
   label?: string;
   isActive: boolean;
@@ -294,14 +296,14 @@ export const api = {
   deleteStory: (storyId: string) => request<void>(`/api/stories/${encodeURIComponent(storyId)}`, { method: 'DELETE' }),
   recordStoryView: (storyId: string) => request<{ viewCount: number }>(`/api/stories/${encodeURIComponent(storyId)}/view`, { method: 'POST' }),
   toggleStoryLike: (storyId: string) => request<{ isLiked: boolean; likeCount: number }>(`/api/stories/${encodeURIComponent(storyId)}/like`, { method: 'POST' }),
-  initializePaystackPayment: (planId: string) => request<{ authorizationUrl: string; reference: string }>('/api/paystack/initialize', {
+  initializePaystackPayment: (planId: string) => request<{ authorizationUrl: string; reference: string; netAmountNgn: number; feeNgn: number; chargeAmountNgn: number }>('/api/paystack/initialize', {
     method: 'POST',
     cache: 'no-store',
     body: JSON.stringify({ planId }),
   }),
   verifyPaystackPayment: (reference: string) => request<{ status: string; isPromoted?: boolean; expiresAt?: string }>(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`),
   getMerchantCredits: () => request<MerchantCreditSnapshot>('/api/merchant-credits', { cache: 'no-store' }),
-  initializeMerchantCreditPurchase: (packageId: string) => request<{ authorizationUrl: string; reference: string }>('/api/merchant-credits/purchases/initialize', {
+  initializeMerchantCreditPurchase: (packageId: string) => request<{ authorizationUrl: string; reference: string; netAmountNgn: number; feeNgn: number; chargeAmountNgn: number }>('/api/merchant-credits/purchases/initialize', {
     method: 'POST',
     cache: 'no-store',
     body: JSON.stringify({ packageId }),

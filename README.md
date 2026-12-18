@@ -28,7 +28,7 @@ This project combines a premium storefront experience with a functional director
 - Supports search by name, handle, city, state, and country
 - Displays seller profiles, portfolios, and live posts
 - Allows direct messaging and buyer-to-seller contact
-- Gives approved merchants 10 free active listings, with server-enforced merchant credits for additional publications, stories, collections, and boosts
+- Gives every merchant 30 welcome bonus credits once, with no free active-listing allowance. Publications, stories, collections, and boosts are server-enforced by credits.
 - Keeps client requests, merchant replies, and permanent purchase receipts in a server-protected mailbox
 - Gives admins moderation tools for marketplace quality control
 - Works as a modern, mobile-friendly fashion marketplace experience
@@ -82,7 +82,7 @@ The public Contact form sends messages through Resend to `fountainsdata234@gmail
 
 ## Merchant credits and Paystack
 
-Approved merchants receive 10 free active listing publications. Editing is free; deleting a listing frees the free allowance. Additional publications cost 5 credits, stories cost 2, collections cost 10, and a 24-hour listing boost costs 10. Purchased credits never expire; bonus credits expire and are spent first.
+Approved merchants receive 30 welcome bonus credits once. These credits expire after 30 days and are spent before purchased credits. All active listings, collection creations, stories, and boosts use credits: listings cost 5 credits, stories cost 2 credits, collections cost 10 credits, and 24-hour listing boosts cost 10 credits. Purchased credits never expire.
 
 Credit packages are configurable by a Super Admin. The initial packages are Starter ₦1,000/50 credits, Growth ₦2,500/140 credits, Business ₦5,000/300 credits, and Enterprise ₦10,000/650 credits. Mission rewards are one-time and expire after 30 days. Premium promotion plans remain separate and include:
 
