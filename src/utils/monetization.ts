@@ -1,7 +1,51 @@
-export const FREE_POST_SLOTS = 20;
-export const FREE_MERCHANT_LISTING_SLOTS = 10;
+export const FREE_POST_SLOTS = 0;
+export const FREE_MERCHANT_LISTING_SLOTS = 0;
+export const WELCOME_MERCHANT_CREDITS = 30;
 export const POST_SLOT_PRICE_KOBO = 5_000;
 export const MAX_POST_SLOTS_PER_PURCHASE = 50;
+export const PAYSTACK_LOCAL_PERCENTAGE_NUMERATOR = 15;
+export const PAYSTACK_LOCAL_PERCENTAGE_DENOMINATOR = 1000;
+export const PAYSTACK_LOCAL_FIXED_FEE_KOBO = 10_000;
+export const PAYSTACK_LOCAL_FIXED_FEE_WAIVER_KOBO = 250_000;
+export const PAYSTACK_LOCAL_FEE_CAP_KOBO = 200_000;
+
+export interface PaystackCheckoutBreakdown {
+  netAmountKobo: number;
+  feeKobo: number;
+  chargeAmountKobo: number;
+}
+
+export const calculatePaystackLocalFeeKobo = (chargeAmountKobo: number): number => {
+  if (!Number.isSafeInteger(chargeAmountKobo) || chargeAmountKobo <= 0) return 0;
+  const percentageFee = Math.ceil(
+    chargeAmountKobo * PAYSTACK_LOCAL_PERCENTAGE_NUMERATOR
+      / PAYSTACK_LOCAL_PERCENTAGE_DENOMINATOR,
+  );
+  const fixedFee = chargeAmountKobo >= PAYSTACK_LOCAL_FIXED_FEE_WAIVER_KOBO
+    ? PAYSTACK_LOCAL_FIXED_FEE_KOBO
+    : 0;
+  return Math.min(percentageFee + fixedFee, PAYSTACK_LOCAL_FEE_CAP_KOBO);
+};
+
+export const calculatePaystackCheckoutBreakdown = (netAmountKobo: number): PaystackCheckoutBreakdown | null => {
+  if (!Number.isSafeInteger(netAmountKobo) || netAmountKobo <= 0) return null;
+
+  let low = netAmountKobo;
+  let high = netAmountKobo + PAYSTACK_LOCAL_FEE_CAP_KOBO + PAYSTACK_LOCAL_FIXED_FEE_KOBO;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const received = middle - calculatePaystackLocalFeeKobo(middle);
+    if (received >= netAmountKobo) high = middle;
+    else low = middle + 1;
+  }
+
+  const chargeAmountKobo = low;
+  return {
+    netAmountKobo,
+    feeKobo: calculatePaystackLocalFeeKobo(chargeAmountKobo),
+    chargeAmountKobo,
+  };
+};
 
 export const PROMOTION_PLANS = {
   starter: {

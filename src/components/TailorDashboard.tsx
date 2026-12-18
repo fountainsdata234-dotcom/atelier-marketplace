@@ -9,6 +9,7 @@ import { getProfileInitials, getRoleLabel } from '../utils/profile';
 import { safeCustomerErrorMessage } from '../utils/customerMessages';
 import { LISTING_TAG_OPTIONS, normalizeListingTags, toggleListingTag } from '../utils/listingTags';
 import {
+  calculatePaystackCheckoutBreakdown,
   PROMOTION_PLANS,
 } from '../utils/monetization';
 import { PostImage } from './PostImage';
@@ -1016,7 +1017,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                       <div className="mt-6 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
                         <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-stone-500">Credit costs</p>
                         <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
-                          Post after free allowance: {formatCreditCost(merchantCredits.creditCosts.productPublication)}
+                          Listing publication: {formatCreditCost(merchantCredits.creditCosts.productPublication)}
                           {' · '}Collection: {formatCreditCost(merchantCredits.creditCosts.collectionCreation)}
                           {' · '}Story: {formatCreditCost(merchantCredits.creditCosts.storyCreation)}
                         </p>
@@ -1051,7 +1052,14 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                             <CreditPackageArtwork packageId={item.id} />
                           </div>
                           <div className="mt-5 flex flex-col gap-3 border-t border-white/8 pt-4 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
-                            <span className="text-lg font-black text-amber-300">₦{item.priceNgn.toLocaleString('en-NG')}</span>
+                            <div className="min-w-0">
+                              <span className="text-lg font-black text-amber-300">₦{item.chargeAmountNgn?.toLocaleString('en-NG', { maximumFractionDigits: 2 }) ?? item.priceNgn.toLocaleString('en-NG')}</span>
+                              {item.feeNgn != null && item.feeNgn > 0 && (
+                                <p className="mt-0.5 text-[9px] leading-relaxed text-stone-500">
+                                  ₦{item.priceNgn.toLocaleString('en-NG')} package + ₦{item.feeNgn.toLocaleString('en-NG', { maximumFractionDigits: 2 })} Paystack fee
+                                </p>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={() => void startMerchantCreditPayment(item.id)}
@@ -1317,6 +1325,7 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
               {promoPlans.map(plan => {
                 const planKey = PROMOTION_PLAN_KEY_BY_ID[plan.id];
                 const terms = planKey ? PROMOTION_PLANS[planKey] : null;
+                const checkout = terms ? calculatePaystackCheckoutBreakdown(terms.amount) : null;
                 return (
                   <div key={plan.id} className={`flex flex-col justify-between overflow-hidden rounded-2xl border p-6 transition-all ${isDarkMode ? 'border-neutral-800 bg-[#121316] hover:border-amber-500/50 shadow-md' : 'border-neutral-200 bg-white shadow-sm hover:border-amber-500/50'}`}>
                     <div>
@@ -1336,13 +1345,18 @@ export const TailorDashboard: React.FC<TailorDashboardProps> = ({
                     </div>
 
                     <div className="border-t border-neutral-800/80 pt-4">
+                      {checkout && (
+                        <p className="mb-2 text-[10px] text-neutral-400">
+                          ₦{(terms!.amount / 100).toLocaleString('en-NG')} plan + ₦{(checkout.feeKobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })} Paystack fee
+                        </p>
+                      )}
                       <button
                         type="button"
                         onClick={() => void startPaystackPayment(plan.id)}
                         disabled={Boolean(paymentLoadingPlan) || !terms}
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
                       >
-                        {paymentLoadingPlan === plan.id ? 'Opening secure checkout…' : terms ? `Pay securely — ₦${(terms.amount / 100).toLocaleString('en-NG')}` : 'Unavailable'}
+                        {paymentLoadingPlan === plan.id ? 'Opening secure checkout…' : terms ? `Pay securely — ₦${checkout ? (checkout.chargeAmountKobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 }) : (terms.amount / 100).toLocaleString('en-NG')}` : 'Unavailable'}
                       </button>
                     </div>
                   </div>

@@ -17,7 +17,7 @@ import {
   type AdminActivityCategory,
   type AdminActivityPeriod,
 } from '../utils/adminActivityLog';
-import { PROMOTION_PLANS } from '../utils/monetization';
+import { calculatePaystackCheckoutBreakdown, PROMOTION_PLANS } from '../utils/monetization';
 
 const LUMINA_WELCOME = "Hi? I’m Lumina ✨ What will you want me to help you with today, boss? 😂";
 type ProviderTelemetry = Awaited<ReturnType<typeof api.getProviderTelemetry>>;
@@ -1692,7 +1692,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div>
               <h2 className="text-xl font-serif font-bold">3 Promotion / Premium Plan Templates</h2>
               <p className={`text-xs ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'}`}>
-                Paystack terms are fixed at 30, 180, and 365 days for ₦7,500, ₦30,000, and ₦60,000, with 75, 400, and 900 purchased credits. Only the card badge and color are customizable.
+                Paystack terms are fixed at 30, 180, and 365 days for ₦7,500, ₦30,000, and ₦60,000 net, with 75, 400, and 900 purchased credits. The merchant also pays the calculated Paystack checkout fee. Only the card badge and color are customizable.
               </p>
             </div>
 
@@ -1841,7 +1841,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           />
                         </label>
                         <label className="text-[10px] text-neutral-400">
-                          Price (NGN)
+                          Net price (NGN)
                           <input
                             type="number"
                             min="1"
@@ -1854,6 +1854,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             } : current)}
                             className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs text-white"
                           />
+                          {(() => {
+                            const checkout = calculatePaystackCheckoutBreakdown(Math.round(item.price_kobo));
+                            return checkout ? (
+                              <p className="mt-1 text-[9px] text-neutral-500">
+                                Customer pays ₦{(checkout.chargeAmountKobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}: ₦{(item.price_kobo / 100).toLocaleString('en-NG')} net + ₦{(checkout.feeKobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })} Paystack fee
+                              </p>
+                            ) : null;
+                          })()}
                         </label>
                         <label className="text-[10px] text-neutral-400">
                           Credits
