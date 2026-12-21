@@ -2933,24 +2933,37 @@ app.post('/api/stories', requireAuth, requireActiveAccount, async (req: Authenti
       res.status(403).json({ error: 'Only an admin or active promoted merchant can add a story.' });
       return;
     }
-    const supabase = paystackSupabase();
-    if (!supabase) throw new Error('Supabase is required for story creation.');
-    const { data: storyId, error } = await supabase.rpc('create_merchant_story', {
-      p_user_id: req.authUser!.uid,
-      p_media_url: mediaUrl,
-      p_thumbnail_url: thumbnailUrl,
-      p_media_type: mediaType,
-      p_cloudinary_public_id: publicId,
-      p_caption: String(req.body?.caption || '').trim().slice(0, 280),
-      p_idempotency_key: getIdempotencyKey(req, 'story-create'),
-    });
-    if (error) {
-      console.error('Credit-priced story creation failed.', error);
-      res.status(merchantCreditErrorStatus(error)).json({ error: 'The story could not be published with your available credits.' });
-      return;
+    let story: Record<string, unknown> | undefined;
+    if (profile?.role === 'admin') {
+      const createdStory = await createStory({
+        tailor_id: req.authUser!.uid,
+        media_url: mediaUrl,
+        thumbnail_url: thumbnailUrl,
+        media_type: mediaType,
+        cloudinary_public_id: publicId,
+        caption: String(req.body?.caption || '').trim().slice(0, 280),
+      });
+      story = createdStory;
+    } else {
+      const supabase = paystackSupabase();
+      if (!supabase) throw new Error('Supabase is required for story creation.');
+      const { data: storyId, error } = await supabase.rpc('create_merchant_story', {
+        p_user_id: req.authUser!.uid,
+        p_media_url: mediaUrl,
+        p_thumbnail_url: thumbnailUrl,
+        p_media_type: mediaType,
+        p_cloudinary_public_id: publicId,
+        p_caption: String(req.body?.caption || '').trim().slice(0, 280),
+        p_idempotency_key: getIdempotencyKey(req, 'story-create'),
+      });
+      if (error) {
+        console.error('Credit-priced story creation failed.', error);
+        res.status(merchantCreditErrorStatus(error)).json({ error: 'The story could not be published with your available credits.' });
+        return;
+      }
+      story = (await listActiveStories()).find(item => String(item.id) === String(storyId));
     }
-    const story = (await listActiveStories()).find(item => String(item.id) === String(storyId));
-    if (!story) throw new Error('The credit-priced story was created but could not be loaded.');
+    if (!story) throw new Error('The story was created but could not be loaded.');
     await recordSiteActivity({
       eventType: 'story_created',
       summary: 'Merchant published a 24-hour story.',
