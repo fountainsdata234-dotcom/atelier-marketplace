@@ -2282,13 +2282,13 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                   if ((event.target as HTMLElement).closest('button, a, input, textarea, select')) return;
                   openListing(post);
                 }}
-                className={`marketplace-card feed-card-wave overflow-hidden rounded-xl border transition-all group flex flex-col sm:rounded-2xl ${
+                  className={`marketplace-card feed-card-wave overflow-hidden rounded-xl border transition-all group flex flex-col sm:rounded-2xl ${
                   isDarkMode
                     ? 'bg-[#121316] border-neutral-800/90 hover:border-amber-500/40'
                     : 'bg-white border-neutral-200/90 hover:border-amber-500/40 shadow-sm'
                 } ${post.isPromoted ? 'border-amber-400/70 shadow-[0_18px_42px_rgba(251,191,36,0.14)]' : ''}`}
               >
-                <div className={`hidden items-center justify-between gap-2 px-3 py-2.5 sm:flex ${isDarkMode ? 'bg-[#121316]' : 'bg-white'}`}>
+                  <div className={`hidden items-center justify-between gap-2 px-3 py-2.5 sm:flex ${isDarkMode ? 'bg-[#121316]' : 'bg-white'}`}>
                   <button type="button" onClick={() => {
                     const author = userById.get(post.authorId);
                     if (author) onSelectSeller(author);
@@ -2484,7 +2484,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({
                       </button>
                       <p className="mt-1 text-[10px] text-neutral-500">{listingTypeLabel}{locationLabel ? ` · ${locationLabel}` : ''}</p>
                     </div>
-                    <span title={priceLabel} className="max-w-[42%] shrink-0 truncate pt-0.5 text-right text-[11px] font-bold leading-snug text-amber-600 sm:text-xs">{priceLabel}</span>
+                        <span title={priceLabel} className="max-w-[42%] shrink-0 truncate pt-0.5 text-right text-[11px] font-bold leading-snug text-amber-600 sm:text-xs">{priceLabel}</span>
                   </div>
                   <div className={`mt-auto flex items-center justify-between gap-2 border-t pt-2.5 ${isDarkMode ? 'border-neutral-800' : 'border-neutral-100'}`}>
                     <button
