@@ -423,6 +423,46 @@ export async function getUsers(includePrivate = false): Promise<ProfileRecord[]>
   return data || [];
 }
 
+export async function getSeoIndexRecords(): Promise<{ profiles: ProfileRecord[]; posts: PostRecord[] }> {
+  const supabase = requireClient();
+  const pageSize = 1000;
+  const profiles: ProfileRecord[] = [];
+  const posts: PostRecord[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase.from('profiles')
+      .select('id,name,role,shop_name,handle,is_blocked,created_at,updated_at')
+      .in('role', ['tailor', 'fabric_seller'])
+      .eq('is_blocked', false)
+      .order('id')
+      .range(offset, offset + pageSize - 1);
+    if (error) throw normalizeError(error);
+    profiles.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase.from('posts')
+      .select('id,author_id,title,status,moderation_status,deleted_at,is_blocked,availability,published_at,updated_at,listing_type,description,image_url,image_alt,image_assets,price_min,price_max,currency,stock_quantity,author:profiles!posts_author_id_fkey!inner(id,name,shop_name,role,handle,is_blocked)')
+      .eq('status', 'published')
+      .eq('moderation_status', 'approved')
+      .is('deleted_at', null)
+      .eq('is_blocked', false)
+      .neq('availability', 'unavailable')
+      .neq('availability', 'sold_out')
+      .not('published_at', 'is', null)
+      .eq('author.is_blocked', false)
+      .in('author.role', ['tailor', 'fabric_seller'])
+      .order('id')
+      .range(offset, offset + pageSize - 1);
+    if (error) throw normalizeError(error);
+    posts.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+
+  return { profiles, posts };
+}
+
 export async function findNearbySellers(latitude: number, longitude: number, radiusKm: number): Promise<Array<{ sellerId: string; distanceKm: number }>> {
   const { data, error } = await requireClient().rpc('find_nearby_sellers', {
     p_latitude: latitude,

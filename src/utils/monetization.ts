@@ -84,6 +84,7 @@ export interface MerchantListingUsage {
   remainingFreeSlots: number;
   paidListingsAvailable: number;
   totalAvailableListings: number;
+  creditsPerListing: number | null;
 }
 
 export const calculateMerchantListingUsage = (
@@ -105,6 +106,7 @@ export const calculateMerchantListingUsage = (
     remainingFreeSlots,
     paidListingsAvailable,
     totalAvailableListings: activeListings + remainingFreeSlots + paidListingsAvailable,
+    creditsPerListing: listingCost,
   };
 };
 

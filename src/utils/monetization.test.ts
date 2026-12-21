@@ -43,6 +43,7 @@ describe('merchant monetization terms', () => {
       remainingFreeSlots: 0,
       paidListingsAvailable: 3,
       totalAvailableListings: 6,
+      creditsPerListing: 5,
     });
     expect(calculateMerchantListingUsage(10, 14, 5).totalAvailableListings).toBe(12);
   });

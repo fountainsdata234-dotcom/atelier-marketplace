@@ -57,7 +57,7 @@ export const MarketplaceInterlude: React.FC<MarketplaceInterludeProps> = ({ post
             The atelier edit
           </div>
           <h2 className={`mx-auto max-w-md font-serif text-[clamp(1.5rem,5vw,2.25rem)] font-bold leading-tight lg:mx-0 ${isDarkMode ? 'text-amber-50' : 'text-neutral-900'}`}>
-            Craft has a human touch.
+            Meet the maker.
           </h2>
           <p className={`mx-auto mt-2 max-w-lg text-xs leading-relaxed sm:text-sm ${isDarkMode ? 'text-neutral-400' : 'text-neutral-600'} lg:mx-0`}>
             Meet the tailors and fabric sellers behind each piece.
